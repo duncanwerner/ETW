@@ -106,6 +106,17 @@ export function EditPanel(props: {
           <output>{props.scatter.spacing}m</output>
         </label>
         <label class="slider">
+          Density
+          <input
+            type="range"
+            min={1}
+            max={100}
+            value={Math.round(props.scatter.density * 100)}
+            onInput={(e) => props.onScatter({ density: e.currentTarget.valueAsNumber / 100 })}
+          />
+          <output>{Math.round(props.scatter.density * 100)}%</output>
+        </label>
+        <label class="slider">
           Variation
           <input
             type="range"
@@ -115,6 +126,19 @@ export function EditPanel(props: {
             onInput={(e) => props.onScatter({ variation: e.currentTarget.valueAsNumber / 100 })}
           />
           <output>{Math.round(props.scatter.variation * 100)}%</output>
+        </label>
+      </Show>
+      <Show when={props.brush.tool === 'erase'}>
+        <label class="slider">
+          Density
+          <input
+            type="range"
+            min={1}
+            max={100}
+            value={Math.round(props.brush.eraseDensity * 100)}
+            onInput={(e) => props.onBrush({ eraseDensity: e.currentTarget.valueAsNumber / 100 })}
+          />
+          <output>{Math.round(props.brush.eraseDensity * 100)}%</output>
         </label>
       </Show>
       <Show when={GRADUAL_TOOLS.includes(props.brush.tool)}>

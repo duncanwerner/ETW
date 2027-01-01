@@ -42,8 +42,8 @@ function App() {
 
   const settings = loadSettings({
     showContours: true,
-    brush: { tool: null, radius: 25, strength: 0.25 },
-    scatter: { type: ENTITY_TYPES[0].name, spacing: 8, variation: 0.25 },
+    brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1 },
+    scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, running: false, dayMinutes: 10 },
   })
@@ -131,8 +131,8 @@ function App() {
   const updateBrush = (change: Partial<BrushSettings>) => {
     settings.brush = { ...settings.brush, ...change }
     setBrush(settings.brush)
-    const { tool, radius, strength } = settings.brush
-    view?.setTool(tool ? { tool, radius, strength } : undefined)
+    const { tool, ...options } = settings.brush
+    view?.setTool(tool ? { tool, ...options } : undefined)
   }
 
   const updateScatter = (change: Partial<ScatterSettings>) => {

@@ -136,6 +136,15 @@ export class EntityStore {
     return entity
   }
 
+  /** Removes everything. */
+  clear(): void {
+    if (this.count === 0) return
+    this.slots.clear()
+    this.occupants.fill(0)
+    this.changed = { x0: 0, z0: 0, x1: this.cellsX - 1, z1: this.cellsZ - 1 }
+    this.revision++
+  }
+
   /** Changes one value of an entity, such as its integrity. */
   set(id: number, field: Exclude<EntityField, PlacementField>, value: number): void {
     const slot = this.slots.get(id)

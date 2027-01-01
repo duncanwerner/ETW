@@ -1,4 +1,4 @@
-import type { Entity, EntityStore, NewEntity } from '../world/entities.ts'
+import { EntityStore, type Entity, type NewEntity } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CELL_SIZE, type GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
@@ -11,6 +11,8 @@ export interface ScatterSettings {
   type: string
   /** Smallest distance between entities, in meters. */
   spacing: number
+  /** Share of a full fill that each stroke places, above 0 and up to 1. */
+  density: number
   /** How much sizes differ: 0.25 gives scales from 0.75 to 1.25. */
   variation: number
 }
@@ -32,6 +34,13 @@ export class Scatterer {
   private readonly random: () => number
   private added = new Map<number, Entity>()
   private removed = new Map<number, Entity>()
+  /**
+   * Entities that this stroke left out to keep its density. They take up room
+   * like real ones, or holding the brush still would fill the gaps in the end.
+   */
+  private readonly skipped: EntityStore
+  /** Entities that this stroke has passed over and not erased. */
+  private spared = new Set<number>()
 
   constructor(
     map: { heightmap: Heightmap; ground: GroundGrid; entities: EntityStore },
@@ -42,12 +51,16 @@ export class Scatterer {
     this.ground = map.ground
     this.entities = map.entities
     this.history = history
+    this.skipped = new EntityStore(map.heightmap)
     this.random = random
   }
 
-  /** Adds entities at random under the brush until they are evenly spaced. */
+  /**
+   * Adds entities at random under the brush until they are evenly spaced. Below
+   * full density, some of the places are left empty until the next stroke.
+   */
   scatter(settings: ScatterSettings, radius: number, from: Point, to: Point, dt: number): void {
-    const { spacing, variation, type } = settings
+    const { spacing, density, variation, type } = settings
     const length = Math.hypot(to.x - from.x, to.z - from.z)
     const area = Math.PI * radius * radius + 2 * radius * length
     // At least one, and more while moving, so that quick strokes fill too.
@@ -65,19 +78,31 @@ export class Scatterer {
         scale: 1 + (this.random() * 2 - 1) * variation,
       }
       if (!this.isSuitable(entity, spacing)) continue
+      if (density < 1 && this.random() >= density) {
+        this.skipped.add(entity)
+        continue
+      }
       const id = this.entities.add(entity)
       this.added.set(id, this.entities.get(id)!)
     }
   }
 
-  /** Removes everything under the brush. */
-  erase(radius: number, from: Point, to: Point): void {
+  /**
+   * Removes a share of what is under the brush, from 0 to 1. Decides only once
+   * per stroke for each entity, so going back and forth doesn't remove more.
+   */
+  erase(radius: number, density: number, from: Point, to: Point): void {
     const length = Math.hypot(to.x - from.x, to.z - from.z)
     const steps = Math.max(Math.ceil(length / (radius * 0.5)), 1)
     for (let i = 1; i <= steps; i++) {
       const x = from.x + ((to.x - from.x) * i) / steps
       const z = from.z + ((to.z - from.z) * i) / steps
       for (const id of this.entities.findWithin(x, z, radius)) {
+        if (this.spared.has(id)) continue
+        if (density < 1 && this.random() >= density) {
+          this.spared.add(id)
+          continue
+        }
         const entity = this.entities.remove(id)
         if (entity) this.removed.set(id, entity)
       }
@@ -89,6 +114,8 @@ export class Scatterer {
     const { entities, added, removed } = this
     this.added = new Map()
     this.removed = new Map()
+    this.spared.clear()
+    this.skipped.clear()
     if (!added.size && !removed.size) return
     const swap = (out: Map<number, Entity>, back: Map<number, Entity>) => {
       for (const id of out.keys()) entities.remove(id)
@@ -112,21 +139,23 @@ export class Scatterer {
     if (height < minHeight) return false
     // Depends only on the position, so going over an area again changes nothing.
     if (height > maxHeight + LIMIT_VARIATION * limitNoise(x / 30, z / 30)) return false
-    return this.entities.canPlace(entity) && !this.hasNeighbor(x, z, spacing)
+    return [this.entities, this.skipped].every(
+      (store) => store.canPlace(entity) && !hasNeighbor(store, x, z, spacing),
+    )
   }
+}
 
-  /** Whether an entity is centered closer than the given distance. */
-  private hasNeighbor(x: number, z: number, distance: number): boolean {
-    const { cellsX, cellsZ, occupants } = this.entities
-    const cell = (position: number, count: number) =>
-      Math.min(Math.max(Math.floor(position / CELL_SIZE), 0), count - 1)
-    for (let cz = cell(z - distance, cellsZ); cz <= cell(z + distance, cellsZ); cz++) {
-      for (let cx = cell(x - distance, cellsX); cx <= cell(x + distance, cellsX); cx++) {
-        const id = occupants[cz * cellsX + cx]
-        const other = id === 0 ? undefined : this.entities.get(id)
-        if (other && Math.hypot(other.x - x, other.z - z) < distance) return true
-      }
+/** Whether an entity is centered closer than the given distance. */
+function hasNeighbor(store: EntityStore, x: number, z: number, distance: number): boolean {
+  const { cellsX, cellsZ, occupants } = store
+  const cell = (position: number, count: number) =>
+    Math.min(Math.max(Math.floor(position / CELL_SIZE), 0), count - 1)
+  for (let cz = cell(z - distance, cellsZ); cz <= cell(z + distance, cellsZ); cz++) {
+    for (let cx = cell(x - distance, cellsX); cx <= cell(x + distance, cellsX); cx++) {
+      const id = occupants[cz * cellsX + cx]
+      const other = id === 0 ? undefined : store.get(id)
+      if (other && Math.hypot(other.x - x, other.z - z) < distance) return true
     }
-    return false
   }
+  return false
 }

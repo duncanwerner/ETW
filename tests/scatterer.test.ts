@@ -17,7 +17,7 @@ function setup(height: (x: number, z: number) => number = () => 10) {
   return { entities, history, scatterer: new Scatterer({ heightmap, ground, entities }, history, random) }
 }
 
-const settings = { type: 'common tree', spacing: 6, variation: 0.25 }
+const settings = { type: 'common tree', spacing: 6, density: 1, variation: 0.25 }
 const center = { x: 90, z: 90 }
 
 function fill(scatterer: Scatterer, type = 'common tree', at = center) {
@@ -71,7 +71,7 @@ test('undo and redo work across scattering and erasing', () => {
   }
   fill(scatterer)
   const full = contents()
-  scatterer.erase(15, center, { x: 100, z: 90 })
+  scatterer.erase(15, 1, center, { x: 100, z: 90 })
   scatterer.endStroke()
   const erased = contents()
   assert.ok(erased.length < full.length && erased.length > 0)
@@ -85,4 +85,51 @@ test('undo and redo work across scattering and erasing', () => {
   assert.deepEqual(contents(), full)
   history.redo()
   assert.deepEqual(contents(), erased)
+})
+
+test('density thins out a stroke, however long the brush is held', () => {
+  const stroke = (density: number, frames: number) => {
+    const { entities, scatterer } = setup()
+    for (let i = 0; i < frames; i++) {
+      scatterer.scatter({ ...settings, spacing: 3, density }, 60, center, center, 1 / 60)
+    }
+    scatterer.endStroke()
+    return entities.count
+  }
+  const share = stroke(0.3, 600) / stroke(1, 600)
+  assert.ok(share > 0.22 && share < 0.38, `placed ${share}`)
+  assert.ok(stroke(0.3, 2400) < stroke(1, 600) * 0.4)
+})
+
+test('another type can fill the gaps of a sparse stroke', () => {
+  const { entities, scatterer } = setup()
+  for (const type of ['common tree', 'dead tree']) {
+    for (let i = 0; i < 300; i++) {
+      scatterer.scatter({ ...settings, type, density: 0.3 }, 40, center, center, 1 / 60)
+    }
+    scatterer.endStroke()
+  }
+  const countOf = (index: number) =>
+    entities.typeIndex.slice(0, entities.count).filter((type) => type === index).length
+  assert.ok(countOf(0) > 10 && countOf(1) > 10, `${countOf(0)} and ${countOf(1)}`)
+})
+
+test('erasing at a lower density thins out once per stroke', () => {
+  const { entities, history, scatterer } = setup()
+  for (let i = 0; i < 600; i++) {
+    scatterer.scatter({ ...settings, spacing: 3 }, 60, center, center, 1 / 60)
+  }
+  scatterer.endStroke()
+  const full = entities.count
+  for (let i = 0; i < 100; i++) scatterer.erase(70, 0.25, center, center)
+  scatterer.endStroke()
+  const left = entities.count / full
+  assert.ok(left > 0.67 && left < 0.83, `left ${left}`)
+  // The next stroke decides again for what is left.
+  scatterer.erase(70, 0.25, center, center)
+  scatterer.endStroke()
+  assert.ok(entities.count / full < left - 0.1)
+  history.undo()
+  history.undo()
+  assert.equal(entities.count, full)
 })

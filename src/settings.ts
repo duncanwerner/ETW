@@ -20,6 +20,8 @@ export interface BrushSettings {
   radius: number
   /** From 0 to 1. */
   strength: number
+  /** Share of entities that the erase tool removes, above 0 and up to 1. */
+  eraseDensity: number
 }
 
 /** Ground within both limits is shown as usable. */
@@ -92,7 +94,10 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     return { ...defaults }
   }
   if (typeof saved !== 'object' || saved === null) return { ...defaults }
-  const { showContours, brush, scatter, overlay, time, camera } = saved as Record<string, unknown>
+  const { showContours, overlay, time, camera, ...rest } = saved as Record<string, unknown>
+  // Settings saved by earlier versions lack the newer fields of these.
+  const brush = { ...defaults.brush, ...(rest.brush as object | undefined) }
+  const scatter = { ...defaults.scatter, ...(rest.scatter as object | undefined) }
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     brush: isBrush(brush) ? brush : defaults.brush,
@@ -105,20 +110,26 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
 
 function isBrush(value: unknown): value is BrushSettings {
   if (typeof value !== 'object' || value === null) return false
-  const { tool, radius, strength } = value as Record<string, unknown>
+  const { tool, radius, strength, eraseDensity } = value as Record<string, unknown>
   return (
     (tool === null || TOOL_IDS.includes(tool as Tool)) &&
     typeof radius === 'number' && radius >= MIN_RADIUS && radius <= MAX_RADIUS &&
-    typeof strength === 'number' && strength > 0 && strength <= 1
+    typeof strength === 'number' && strength > 0 && strength <= 1 &&
+    isDensity(eraseDensity)
   )
+}
+
+function isDensity(value: unknown): value is number {
+  return typeof value === 'number' && value > 0 && value <= 1
 }
 
 function isScatter(value: unknown): value is ScatterSettings {
   if (typeof value !== 'object' || value === null) return false
-  const { type, spacing, variation } = value as Record<string, unknown>
+  const { type, spacing, density, variation } = value as Record<string, unknown>
   return (
     ENTITY_TYPES.some(({ name }) => name === type) &&
     typeof spacing === 'number' && spacing >= MIN_SPACING && spacing <= MAX_SPACING &&
+    isDensity(density) &&
     typeof variation === 'number' && variation >= 0 && variation <= MAX_VARIATION
   )
 }

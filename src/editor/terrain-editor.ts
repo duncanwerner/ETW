@@ -19,6 +19,8 @@ export interface ToolSettings {
   radius: number
   /** From 0 to 1. Only used by tools that shape the ground gradually. */
   strength: number
+  /** Share of entities that the erase tool removes, above 0 and up to 1. */
+  eraseDensity: number
 }
 
 /** Size of a ramp being dragged out, in meters. */
@@ -206,13 +208,13 @@ export class TerrainEditor {
     this.element.setPointerCapture(event.pointerId)
     this.target = start
     const { pointerId } = event
-    const { tool, radius, strength } = this.settings
+    const { tool, radius, strength, eraseDensity } = this.settings
     if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }
     } else {
       const stroke =
         tool === 'scatter' || tool === 'erase'
-          ? this.startScattering(tool, radius)
+          ? this.startScattering(tool, radius, eraseDensity)
           : this.startSculpting(tool, radius, strength, start)
       if (stroke) this.stroke = { ...stroke, pointerId, radius, painted: false }
     }
@@ -233,13 +235,17 @@ export class TerrainEditor {
     }
   }
 
-  private startScattering(tool: 'scatter' | 'erase', radius: number): Stroke | undefined {
+  private startScattering(
+    tool: 'scatter' | 'erase',
+    radius: number,
+    eraseDensity: number,
+  ): Stroke | undefined {
     const { scatterer, scatter } = this
     if (!scatterer || !scatter) return undefined
     return {
       paint: (from, to, dt) => {
         if (tool === 'scatter') scatterer.scatter(scatter, radius, from, to, dt)
-        else scatterer.erase(radius, from, to)
+        else scatterer.erase(radius, eraseDensity, from, to)
         return undefined
       },
       end: () => scatterer.endStroke(),
