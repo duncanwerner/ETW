@@ -17,6 +17,8 @@ export interface Unit {
   integrity: number
   /** What is happening to it: any of the STATUS flags of entities, added together. */
   status: number
+  /** Whether its lamp is on, if its type has one. */
+  lamp: boolean
 }
 
 export type NewUnit = Pick<Unit, 'type' | 'team' | 'x' | 'z'> & Partial<Unit>
@@ -64,6 +66,11 @@ export class UnitStore {
     return this.occupants[cell] !== 0
   }
 
+  /** The id of the tower in a cell, or 0. */
+  towerAt(cell: number): number {
+    return this.occupants[cell]
+  }
+
   /** Whether a tower stands in any cell that a circle overlaps. With a radius of 0, looks at one cell. */
   isBlockedWithin(x: number, z: number, radius: number): boolean {
     let isBlocked = false
@@ -74,7 +81,7 @@ export class UnitStore {
   /** Adds a unit and returns its id. Doesn't check that it fits: see placementProblem(). */
   add(unit: NewUnit): number {
     const id = this.nextId++
-    this.insert(id, { heading: 0, integrity: 1, status: 0, ...unit })
+    this.insert(id, { heading: 0, integrity: 1, status: 0, lamp: false, ...unit })
     return id
   }
 

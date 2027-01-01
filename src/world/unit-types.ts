@@ -1,5 +1,6 @@
 import type { GroundGrid } from './ground-grid.ts'
 import { SEA_LEVEL, type Heightmap } from './heightmap.ts'
+import type { Lamp, Sensor } from './sensors.ts'
 
 /** Where units can be. A type can have several, such as land and water for a hovercraft. */
 export type Medium = 'land' | 'water' | 'air'
@@ -28,6 +29,11 @@ export interface UnitType {
   combustible: boolean
   /** Radius of the ground it takes up, in meters. */
   footprint: number
+  /** Of its highest point and of its sensors above its base, in meters. */
+  height: number
+  eyeHeight: number
+  sensors: readonly Sensor[]
+  lamp?: Lamp
   /** Whether it leans with the ground, like a vehicle. Others stand upright. */
   tilts: boolean
 }
@@ -43,6 +49,14 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: STILL,
     maxSlope: 20, maxDepth: 0, minDepth: 0, altitude: 0,
     strength: 0.8, combustible: false, footprint: 2, tilts: false,
+    height: 7.2, eyeHeight: 7,
+    sensors: [
+      {
+        kind: 'vision', range: 100, fieldOfView: 60, direction: 0,
+        sweep: { angle: 360, period: 8 }, typeRange: 60, teamRange: 40,
+      },
+    ],
+    lamp: { range: 50, fieldOfView: 360, direction: 0 },
   },
   {
     name: 'infantry',
@@ -50,6 +64,14 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: { ...STILL, land: 2 },
     maxSlope: 40, maxDepth: 1, minDepth: 0, altitude: 0,
     strength: 0.1, combustible: true, footprint: 0.5, tilts: false,
+    height: 1.9, eyeHeight: 1.7,
+    sensors: [
+      {
+        kind: 'vision', range: 60, fieldOfView: 60, direction: 0,
+        sweep: { angle: 60, period: 4 }, typeRange: 40, teamRange: 25,
+      },
+    ],
+    lamp: { range: 25, fieldOfView: 40, direction: 0 },
   },
   {
     name: 'tank',
@@ -57,6 +79,15 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: { ...STILL, land: 6 },
     maxSlope: 30, maxDepth: 1.5, minDepth: 0, altitude: 0,
     strength: 0.7, combustible: false, footprint: 2.5, tilts: true,
+    height: 2.4, eyeHeight: 2.4,
+    sensors: [
+      { kind: 'vision', range: 80, fieldOfView: 50, direction: 0, typeRange: 50, teamRange: 35 },
+      {
+        kind: 'lidar', range: 50, fieldOfView: 15, direction: 0,
+        sweep: { angle: 360, period: 4 }, typeRange: 30, teamRange: 0,
+      },
+    ],
+    lamp: { range: 60, fieldOfView: 50, direction: 0 },
   },
   {
     name: 'hovercraft',
@@ -64,6 +95,11 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: { ...STILL, land: 7, water: 10 },
     maxSlope: 15, maxDepth: 0, minDepth: 0, altitude: 0,
     strength: 0.4, combustible: true, footprint: 2.5, tilts: true,
+    height: 2.7, eyeHeight: 2.2,
+    sensors: [
+      { kind: 'vision', range: 80, fieldOfView: 60, direction: 0, typeRange: 50, teamRange: 35 },
+    ],
+    lamp: { range: 60, fieldOfView: 50, direction: 0 },
   },
   {
     name: 'boat',
@@ -71,6 +107,14 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: { ...STILL, water: 8 },
     maxSlope: 0, maxDepth: 0, minDepth: 2, altitude: 0,
     strength: 0.5, combustible: true, footprint: 4, tilts: false,
+    height: 2.4, eyeHeight: 2.4,
+    sensors: [
+      {
+        kind: 'vision', range: 100, fieldOfView: 60, direction: 0,
+        sweep: { angle: 120, period: 6 }, typeRange: 60, teamRange: 40,
+      },
+    ],
+    lamp: { range: 70, fieldOfView: 50, direction: 0 },
   },
   {
     name: 'aircraft',
@@ -78,6 +122,11 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSpeed: { ...STILL, air: 25 },
     maxSlope: 0, maxDepth: 0, minDepth: 0, altitude: 25,
     strength: 0.3, combustible: true, footprint: 3, tilts: false,
+    height: 1.5, eyeHeight: 0,
+    sensors: [
+      { kind: 'vision', range: 100, fieldOfView: 60, direction: 0, typeRange: 60, teamRange: 40 },
+    ],
+    lamp: { range: 70, fieldOfView: 40, direction: 0 },
   },
 ]
 
@@ -87,6 +136,7 @@ const UNKNOWN_TYPE: Omit<UnitType, 'name'> = {
   maxSpeed: STILL,
   maxSlope: 90, maxDepth: Infinity, minDepth: 0, altitude: 0,
   strength: 0, combustible: false, footprint: 2, tilts: false,
+  height: 3, eyeHeight: 3, sensors: [],
 }
 
 export function unitType(name: string): UnitType {

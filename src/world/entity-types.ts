@@ -16,6 +16,10 @@ export interface EntityType {
   tilts: boolean
   /** Whether units can move over it, like grass, even where it occupies cells. */
   traversible: boolean
+  /** At scale 1, in meters. */
+  height: number
+  /** What it hides from sensors. Some of them see through trees. */
+  blocksSight: 'always' | 'as a tree' | 'never'
   /** The scatter tool only keeps things in the same layer apart, so grass can grow among trees. */
   layer: 'standing' | 'grass'
   /** Whether fire leaves nothing of it. Others stay, charred. */
@@ -39,6 +43,8 @@ const commonTree = (name: string, model: string, size: number): EntityType => ({
   footprint: 1,
   tilts: false,
   traversible: false,
+  height: size,
+  blocksSight: 'as a tree',
   layer: 'standing',
   burnsAway: false,
   defaults: { strength: 0.3, combustible: 1 },
@@ -51,6 +57,8 @@ const deadTree = (name: string, model: string, size: number): EntityType => ({
   footprint: 1,
   tilts: false,
   traversible: false,
+  height: size,
+  blocksSight: 'as a tree',
   layer: 'standing',
   burnsAway: false,
   defaults: { strength: 0.2, combustible: 1 },
@@ -63,6 +71,8 @@ const mediumRock = (name: string, model: string, size: number): EntityType => ({
   footprint: 1.5,
   tilts: true,
   traversible: false,
+  height: size * 0.65,
+  blocksSight: 'always',
   layer: 'standing',
   burnsAway: false,
   defaults: { strength: 0.9 },
@@ -75,6 +85,8 @@ const grass = (name: string, model: string, size: number): EntityType => ({
   footprint: 0,
   tilts: false,
   traversible: true,
+  height: size,
+  blocksSight: 'never',
   layer: 'grass',
   burnsAway: true,
   defaults: { strength: 0.05, combustible: 1 },
@@ -119,6 +131,8 @@ const UNKNOWN_TYPE: Omit<EntityType, 'name'> = {
   footprint: 1,
   tilts: false,
   traversible: false,
+  height: 4,
+  blocksSight: 'never',
   layer: 'standing',
   burnsAway: false,
   defaults: {},

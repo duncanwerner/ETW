@@ -3,6 +3,7 @@ import type { Heightmap } from '../world/heightmap.ts'
 import { restOnGround } from '../world/resting.ts'
 import { mediumAt, unitHeight, unitType } from '../world/unit-types.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
+import { LAMP_COLOR } from './lamp-light.ts'
 import { lyingRotation } from './lying.ts'
 import { teamColor } from './team-colors.ts'
 import { unitModel } from './unit-models.ts'
@@ -21,6 +22,10 @@ export class UnitRenderer {
   private readonly heightmap: Heightmap
   private readonly units: UnitStore
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  private readonly lampGeometry = new THREE.SphereGeometry(0.35, 10, 8)
+  private readonly lampMaterial = new THREE.MeshBasicMaterial({ color: LAMP_COLOR })
+  /** A glowing ball for every lamp that is on. */
+  private lamps: THREE.InstancedMesh | undefined
   private readonly batches = new Map<string, Batch>()
   /** The revision of the units that is drawn, or undefined when the ground changed. */
   private drawn: number | undefined
@@ -60,6 +65,31 @@ export class UnitRenderer {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.boundingSphere = null // Measured again when it is next needed.
     }
+    this.updateLamps()
+  }
+
+  private updateLamps(): void {
+    const lit = Array.from(this.units.entries(), ([, unit]) => unit)
+      .filter((unit) => unit.lamp && unitType(unit.type).lamp)
+    if (lit.length > (this.lamps?.instanceMatrix.count ?? 0)) {
+      if (this.lamps) this.group.remove(this.lamps)
+      this.lamps?.dispose()
+      this.lamps = new THREE.InstancedMesh(this.lampGeometry, this.lampMaterial, lit.length * 2)
+      this.lamps.frustumCulled = false
+      this.group.add(this.lamps)
+    }
+    if (!this.lamps) return
+    this.lamps.count = lit.length
+    this.lamps.visible = lit.length > 0 // Drawing none would still take a draw call.
+    const matrix = new THREE.Matrix4()
+    lit.forEach((unit, i) => {
+      const type = unitType(unit.type)
+      // At the front, a bit below the highest point.
+      const ahead = type.footprint * 0.9
+      const offset = new THREE.Vector3(0, type.height * 0.7, -ahead)
+      this.lamps!.setMatrixAt(i, this.place(unit, matrix).multiply(new THREE.Matrix4().setPosition(offset)))
+    })
+    this.lamps.instanceMatrix.needsUpdate = true
   }
 
   /** Finds the first unit that a ray hits. */
@@ -80,6 +110,9 @@ export class UnitRenderer {
   dispose(): void {
     for (const { mesh } of this.batches.values()) mesh.dispose()
     this.material.dispose()
+    this.lamps?.dispose()
+    this.lampGeometry.dispose()
+    this.lampMaterial.dispose()
   }
 
   private place({ type: name, x, z, heading }: Readonly<Unit>, matrix: THREE.Matrix4): THREE.Matrix4 {

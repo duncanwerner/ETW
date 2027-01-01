@@ -1,8 +1,6 @@
 import * as THREE from 'three'
 import { DEFAULT_HEMISPHERE, type Hemisphere } from '../world/map-store.ts'
-
-/** How high the sun stands at noon. */
-const PATH_TILT = THREE.MathUtils.degToRad(61)
+import { PATH_TILT, skyBrightness, sunHeight } from '../world/sun.ts'
 
 const SUN_INTENSITY = 3
 const MOON_INTENSITY = 0.5
@@ -38,7 +36,7 @@ export class Daylight {
     const angle = ((hour - 6) / 12) * Math.PI
     const sun = this.direction.set(
       Math.cos(angle),
-      Math.sin(angle) * Math.sin(PATH_TILT),
+      sunHeight(hour),
       south * Math.sin(angle) * Math.cos(PATH_TILT),
     )
     const height = sun.y
@@ -53,8 +51,7 @@ export class Daylight {
       this.direct.color.copy(MOON)
     }
 
-    // The sky brightens before sunrise and stays light for a while after sunset.
-    const day = smoothstep(height, -0.25, 0.3)
+    const day = skyBrightness(hour)
     this.ambient.intensity = THREE.MathUtils.lerp(SKY_INTENSITY_NIGHT, SKY_INTENSITY_DAY, day)
     this.ambient.color.lerpColors(SKY_NIGHT, SKY_DAY, day)
     this.ambient.groundColor.lerpColors(GROUND_NIGHT, GROUND_DAY, day)

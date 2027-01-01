@@ -1,0 +1,97 @@
+import type { EntityStore } from '../world/entities.ts'
+import { entityType } from '../world/entity-types.ts'
+import { CELL_SIZE } from '../world/ground-grid.ts'
+import { SEA_LEVEL, type Heightmap, type Region } from '../world/heightmap.ts'
+import { unitType } from '../world/unit-types.ts'
+import type { UnitStore } from '../world/units.ts'
+
+/**
+ * How high everything that sensors can't see through reaches, for each cell of
+ * the ground grid. Kept once for all units. Call update() for cells that change.
+ */
+export class SightGrid {
+  readonly heightmap: Heightmap
+  readonly entities: EntityStore
+  readonly units: UnitStore
+  readonly cellsX: number
+  readonly cellsZ: number
+  /** Height of the ground or sea in the middle of each cell, or -Infinity where there is none. */
+  readonly surface: Float32Array
+  /** Height of the top of rocks and towers, or -Infinity. */
+  readonly solid: Float32Array
+  /** The same for trees, which only some sensors see through. */
+  readonly trees: Float32Array
+  /** For each cell, 1 if something in it stops units, otherwise 0. */
+  readonly obstacles: Uint8Array
+  /** The light of lamps on each cell, from 0 to 255. See LightMap. */
+  readonly lit: Uint8Array<ArrayBuffer>
+  /** The light of the sky, as a share of daylight. */
+  light = 1
+  /** Increases with every update. */
+  revision = 0
+
+  constructor({ heightmap, entities, units }: { heightmap: Heightmap; entities: EntityStore; units: UnitStore }) {
+    this.heightmap = heightmap
+    this.entities = entities
+    this.units = units
+    this.cellsX = entities.cellsX
+    this.cellsZ = entities.cellsZ
+    const count = this.cellsX * this.cellsZ
+    this.surface = new Float32Array(count)
+    this.solid = new Float32Array(count)
+    this.trees = new Float32Array(count)
+    this.obstacles = new Uint8Array(count)
+    this.lit = new Uint8Array(count)
+    this.update({ x0: 0, z0: 0, x1: this.cellsX - 1, z1: this.cellsZ - 1 })
+  }
+
+  /** The cell at a position in meters, or -1 if it is off the map. */
+  cellAt(x: number, z: number): number {
+    const column = Math.floor(x / CELL_SIZE)
+    const row = Math.floor(z / CELL_SIZE)
+    if (column < 0 || row < 0 || column >= this.cellsX || row >= this.cellsZ) return -1
+    return row * this.cellsX + column
+  }
+
+  /** Measures again after the ground, entities or towers in some cells changed. */
+  update({ x0, z0, x1, z1 }: Region): void {
+    this.revision++
+    const { heightmap, entities, units } = this
+    // Most things cover several cells.
+    const tops = new Map<number, { height: number; isTree: boolean }>()
+    for (let row = z0; row <= z1; row++) {
+      for (let column = x0; column <= x1; column++) {
+        const cell = row * this.cellsX + column
+        const x = (column + 0.5) * CELL_SIZE
+        const z = (row + 0.5) * CELL_SIZE
+        this.surface[cell] = heightmap.contains(x, z) ? this.surfaceAt(x, z) : -Infinity
+        this.solid[cell] = this.trees[cell] = -Infinity
+        this.obstacles[cell] = entities.isBlocked(cell) || units.isBlocked(cell) ? 1 : 0
+        const id = entities.occupants[cell]
+        if (id !== 0) {
+          let top = tops.get(id)
+          if (!top) tops.set(id, (top = this.topOf(id)))
+          if (top.isTree) this.trees[cell] = top.height
+          else this.solid[cell] = top.height
+        }
+        const tower = units.get(units.towerAt(cell))
+        if (tower) {
+          const top = heightmap.heightAt(tower.x, tower.z) + unitType(tower.type).height
+          this.solid[cell] = Math.max(this.solid[cell], top)
+        }
+      }
+    }
+  }
+
+  /** Height of the ground or sea at a position in meters. */
+  surfaceAt(x: number, z: number): number {
+    return Math.max(this.heightmap.heightAt(x, z), SEA_LEVEL)
+  }
+
+  private topOf(id: number): { height: number; isTree: boolean } {
+    const { type, x, z, scale } = this.entities.get(id)!
+    const { height, blocksSight } = entityType(type)
+    const top = blocksSight === 'never' ? -Infinity : this.heightmap.heightAt(x, z) + height * scale
+    return { height: top, isTree: blocksSight === 'as a tree' }
+  }
+}

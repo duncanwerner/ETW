@@ -66,6 +66,12 @@ function App() {
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
   const [time, setTime] = createSignal<ClockSettings>(settings.time)
   const [clockState, setClockState] = createSignal<ClockState>('stopped')
+  // Stays on for whichever unit is selected, until it is turned off.
+  const [sensorView, setSensorView] = createSignal(false)
+  const showSensorView = (show: boolean) => {
+    setSensorView(show)
+    if (view) view.sensorView = show
+  }
   const selectedEntity = () => {
     const current = selected()
     return current?.kind === 'entity' ? current : undefined
@@ -435,6 +441,8 @@ function App() {
           <UnitPanel
             unit={unit()}
             readMap={() => view?.localMapOf(unit().id)}
+            sensorView={sensorView()}
+            onSensorView={showSensorView}
             onAdjust={adjustSelected}
             onDone={finishAdjusting}
             onRemove={removeSelected}

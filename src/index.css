@@ -227,6 +227,18 @@ body {
   max-height: calc(100vh - 148px);
 }
 
+.sensor::first-letter {
+  text-transform: uppercase;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
 .local-map {
   margin: 8px 0 0;
 }

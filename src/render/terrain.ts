@@ -5,6 +5,7 @@ import { GROUND_OVERLAY_GLSL, type GroundOverlay } from './ground-overlay.ts'
 import { setFrustum } from './frustum.ts'
 import { GROUND_SURFACE_GLSL } from './ground-surface.ts'
 import { groundTextures } from './ground-textures.ts'
+import { LAMP_LIGHT_GLSL } from './lamp-light.ts'
 import { HEIGHT_GLSL } from './height-texture.ts'
 
 /** Height between contour lines in meters. Major lines are drawn heavier. */
@@ -198,6 +199,7 @@ function createTerrainMaterial(
         ${BRUSH_OUTLINE_GLSL}
         ${GROUND_OVERLAY_GLSL}
         ${GROUND_SURFACE_GLSL}
+        ${LAMP_LIGHT_GLSL}
 
         // Coverage of lines at every multiple of interval, halfWidth in pixels.
         // Fades out where lines would be too close together to tell apart.
@@ -228,6 +230,10 @@ function createTerrainMaterial(
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.02, 0.01), line);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), brushLine(vPosition));`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        'totalEmissiveRadiance += diffuseColor.rgb * lampLightAt(vPosition);',
       )
       .replace('#include <specularmap_fragment>', 'float specularStrength = surface.shine;')
       .replace(

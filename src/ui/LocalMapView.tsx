@@ -21,6 +21,9 @@ const CLEAR_GROUND = [92, 128, 102] as const
 const OBSTACLE = [214, 142, 54] as const
 const UNKNOWN_TEAM = '#e6e9ed'
 
+/** Holds the ground at one pixel per cell, to be scaled up. */
+const groundContext = new OffscreenCanvas(MAP_SIDE, MAP_SIDE).getContext('2d')!
+
 /** What a unit believes about its surroundings, with north at the top. */
 export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
   let canvas!: HTMLCanvasElement
@@ -60,18 +63,20 @@ function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): str
   context.fillStyle = UNKNOWN
   context.fillRect(0, 0, SIZE, SIZE)
   let known = 0
-  const cell = CELL_SIZE * PIXELS_PER_METER
+  const image = groundContext.createImageData(MAP_SIDE, MAP_SIDE)
   for (let row = 0; row < MAP_SIDE; row++) {
     for (let column = 0; column < MAP_SIDE; column++) {
       const ground = map.groundAt(corner.x + (column + 0.5) * CELL_SIZE, corner.z + (row + 0.5) * CELL_SIZE)
       const sure = ground ? confidence(ground.seenAt, now, GROUND_LASTS) : 0
       if (!ground || sure === 0) continue
       known++
-      const [r, g, b] = ground.isObstacle ? OBSTACLE : CLEAR_GROUND
-      context.fillStyle = `rgb(${r} ${g} ${b} / ${0.15 + 0.85 * sure})`
-      context.fillRect(column * cell, row * cell, cell, cell)
+      const color = ground.isObstacle ? OBSTACLE : CLEAR_GROUND
+      image.data.set([...color, 255 * (0.15 + 0.85 * sure)], (row * MAP_SIDE + column) * 4)
     }
   }
+  groundContext.putImageData(image, 0, 0)
+  context.imageSmoothingEnabled = false
+  context.drawImage(groundContext.canvas, 0, 0, SIZE, SIZE)
 
   const [x, y] = toPixels(unit)
   context.strokeStyle = 'rgb(230 233 237 / 22%)'

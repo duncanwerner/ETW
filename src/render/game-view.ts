@@ -6,7 +6,10 @@ import { Craters } from '../game/craters.ts'
 import { explode } from '../game/explosions.ts'
 import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
+import { LightMap } from '../game/light-map.ts'
 import { LocalMaps, type LocalMap } from '../game/local-map.ts'
+import { Sensing } from '../game/sensing.ts'
+import { SightGrid } from '../game/sight-grid.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
@@ -15,6 +18,7 @@ import type { PlacementProblem } from '../world/unit-placement.ts'
 import { unitType } from '../world/unit-types.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
 import { raycastGround } from '../world/raycast.ts'
+import { lightAt, skyBrightness } from '../world/sun.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
@@ -72,6 +76,8 @@ export class GameView {
   readonly clock = new GameClock()
   /** Keeps the sun where it is when a game starts. */
   sunLocked = false
+  /** Shows what the sensors of the selected unit see. */
+  sensorView = false
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly rtsCamera: RtsCamera
@@ -89,6 +95,9 @@ export class GameView {
   private entities: EntityStore | undefined
   private units: UnitStore | undefined
   private localMaps: LocalMaps | undefined
+  private sight: SightGrid | undefined
+  private sensing: Sensing | undefined
+  private lights: LightMap | undefined
   private unitRenderer: UnitRenderer | undefined
   private fires: Fires | undefined
   private craters: Craters | undefined
@@ -157,7 +166,8 @@ export class GameView {
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     this.ground = new GroundGrid(heightmap)
-    this.groundOverlay.setMap(this.ground, entities, units)
+    this.sight = new SightGrid(map)
+    this.groundOverlay.setMap(this.ground, this.sight)
     // Everything so far is about to be drawn anyway.
     entities.takeChanges()
     units.takeChanges()
@@ -166,6 +176,8 @@ export class GameView {
     this.entities = entities
     this.units = units
     this.localMaps = new LocalMaps(units)
+    this.lights = new LightMap(this.sight)
+    this.sensing = new Sensing(this.sight, this.localMaps)
     this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
@@ -252,6 +264,9 @@ export class GameView {
     this.entities = undefined
     this.units = undefined
     this.localMaps = undefined
+    this.sight = undefined
+    this.sensing = undefined
+    this.lights = undefined
     this.unitRenderer = undefined
     this.fires = undefined
     this.ground = undefined
@@ -277,7 +292,6 @@ export class GameView {
     this.editor.update(dt)
     const gameSeconds = this.clock.advance(dt)
     this.fires?.update(gameSeconds)
-    this.localMaps?.update(this.clock.seconds)
     this.updateLight()
     for (const region of this.scorch?.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
@@ -286,6 +300,12 @@ export class GameView {
       updateGridTexture(this.pathTexture!, region)
     }
     this.updateEntities()
+    if (this.lights) {
+      this.lights.update()
+      this.groundOverlay.lampLight.update(this.lights, skyBrightness(this.shownHour))
+    }
+    this.localMaps?.update(this.clock.seconds)
+    this.sensing?.update(this.clock.seconds)
     this.effectsRenderer.group.visible = this.clock.state !== 'stopped'
     this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
     this.updateSelection()
@@ -300,8 +320,14 @@ export class GameView {
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
   }
 
+  /** The time of day that the sky shows, which is also what units see by. */
+  private get shownHour(): number {
+    return this.sunLocked ? this.clock.startHour : this.clock.hour
+  }
+
   private updateLight(): void {
-    this.daylight.setHour(this.sunLocked ? this.clock.startHour : this.clock.hour, this.hemisphere)
+    this.daylight.setHour(this.shownHour, this.hemisphere)
+    if (this.sight) this.sight.light = lightAt(this.shownHour)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera
@@ -321,7 +347,11 @@ export class GameView {
   /** Brings everything up to date with height samples that changed. */
   private updateGround = (region: Region): void => {
     if (this.heightTexture) updateGridTexture(this.heightTexture, region)
-    if (this.ground) this.groundOverlay.updateGround(this.ground.update(region))
+    const cells = this.ground?.update(region)
+    if (cells) {
+      this.groundOverlay.updateGround(cells)
+      this.sight?.update(cells)
+    }
     // Samples are 1m apart, so the region is also an area in meters.
     this.entityRenderer?.invalidate(region)
     this.unitRenderer?.invalidate()
@@ -362,6 +392,10 @@ export class GameView {
   private updateSelection(): void {
     this.selection.update()
     const { current } = this.selection
+    // Sensors also turn without a game, to show how they will.
+    const time = this.clock.state === 'stopped' ? performance.now() / 1000 : this.clock.seconds
+    const shown = this.sensorView && current?.kind === 'unit' ? current.id : undefined
+    this.groundOverlay.sensorView.update(shown, time, this.lights?.revision ?? 0)
     const reach = current && this.reachOf(current)
     if (!current || !reach || !this.heightmap) this.selectionRing.hide()
     else this.selectionRing.show(this.heightmap, current, reach, this.rtsCamera.camera)
@@ -378,6 +412,7 @@ export class GameView {
     const cells = this.entities?.takeChanges()
     if (cells) {
       this.groundOverlay.updateBlocked(cells)
+      this.sight?.update(cells)
       this.entityRenderer?.invalidate({
         x0: cells.x0 * CELL_SIZE,
         z0: cells.z0 * CELL_SIZE,
@@ -387,7 +422,10 @@ export class GameView {
     }
     this.entityRenderer?.update(this.rtsCamera.camera, this.sunShadow.camera)
     const towers = this.units?.takeChanges()
-    if (towers) this.groundOverlay.updateBlocked(towers)
+    if (towers) {
+      this.groundOverlay.updateBlocked(towers)
+      this.sight?.update(towers)
+    }
     this.unitRenderer?.update()
   }
 

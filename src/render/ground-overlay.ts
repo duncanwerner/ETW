@@ -1,17 +1,27 @@
 import * as THREE from 'three'
+import type { SightGrid } from '../game/sight-grid.ts'
 import type { OverlaySettings } from '../settings.ts'
 import type { EntityStore } from '../world/entities.ts'
 import type { UnitStore } from '../world/units.ts'
 import { CELL_SIZE, SLOPE_STEP, type GroundGrid } from '../world/ground-grid.ts'
 import { HEIGHT_STEP, MIN_HEIGHT, SEA_LEVEL, type Region } from '../world/heightmap.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
+import { LampLight } from './lamp-light.ts'
+import { SENSOR_VIEW_GLSL, SensorView } from './sensor-view.ts'
 
-/** Colors the ground by comparing each grid cell with adjustable limits. */
+/**
+ * Colors the ground by comparing each grid cell with adjustable limits, by what
+ * the sensors of a unit see, and by the light of lamps.
+ */
 export class GroundOverlay {
   private map: { entities: EntityStore; units: UnitStore } | undefined
   /** For each cell, 1 if something in it stops units, otherwise 0. */
   private blocked = new Uint8Array()
+  readonly sensorView = new SensorView()
+  readonly lampLight = new LampLight()
   readonly uniforms = {
+    ...this.lampLight.uniforms,
+    ...this.sensorView.uniforms,
     overlayVisible: { value: false },
     /** In degrees. */
     overlayMaxSlope: { value: 0 },
@@ -28,8 +38,11 @@ export class GroundOverlay {
     this.uniforms.overlayMaxDepth.value = maxDepth
   }
 
-  setMap(grid: GroundGrid, entities: EntityStore, units: UnitStore): void {
+  setMap(grid: GroundGrid, sight: SightGrid): void {
     this.dispose()
+    this.sensorView.setMap(sight)
+    this.lampLight.setMap(sight)
+    const { entities, units } = sight
     const { cellsX, cellsZ } = grid
     this.uniforms.cellSlopes.value = createGridTexture(grid.slopes, cellsX, cellsZ)
     this.uniforms.cellLowest.value = createGridTexture(grid.lowest, cellsX, cellsZ)
@@ -66,6 +79,8 @@ export class GroundOverlay {
   }
 
   dispose(): void {
+    this.sensorView.dispose()
+    this.lampLight.dispose()
     this.uniforms.cellSlopes.value?.dispose()
     this.uniforms.cellLowest.value?.dispose()
     this.uniforms.cellBlocked.value?.dispose()
@@ -81,7 +96,10 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
   uniform highp usampler2D cellLowest;
   uniform highp usampler2D cellBlocked;
 
+  ${SENSOR_VIEW_GLSL}
+
   vec3 applyGroundOverlay(vec3 color, vec2 position) {
+    color = applySensorView(color, position);
     vec2 inCells = position / ${CELL_SIZE.toFixed(1)};
     vec2 cellsPerPixel = max(fwidth(inCells), 1e-5);
     if (!overlayVisible) return color;

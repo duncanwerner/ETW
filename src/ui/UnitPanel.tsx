@@ -1,7 +1,9 @@
 import type { UnitChange } from '../editor/adjuster.ts'
 import type { SelectedUnit } from '../editor/selection.ts'
 import type { LocalMapState } from '../render/game-view.ts'
+import { SENSOR_COLORS } from '../render/sensor-view.ts'
 import { TEAM_COLORS } from '../render/team-colors.ts'
+import type { Lamp, Sensor } from '../world/sensors.ts'
 import { isMobile, unitType, type Medium } from '../world/unit-types.ts'
 import { describeStatus } from './EntityPanel.tsx'
 import { LocalMapView } from './LocalMapView.tsx'
@@ -14,6 +16,8 @@ export function UnitPanel(props: {
   unit: SelectedUnit
   /** Reads the unit's own map, as it is now. */
   readMap: () => LocalMapState | undefined
+  sensorView: boolean
+  onSensorView: (show: boolean) => void
   onAdjust: (change: UnitChange) => void
   /** The changes so far belong together, and nothing more comes. */
   onDone: () => void
@@ -33,6 +37,17 @@ export function UnitPanel(props: {
         </button>
       </header>
       <LocalMapView read={() => props.readMap()} />
+      <div class="buttons">
+        <button
+          type="button"
+          title="Show what its sensors see now. Dark ground is in reach, but hidden."
+          aria-pressed={props.sensorView ? 'true' : 'false'}
+          disabled={type().sensors.length === 0}
+          onClick={() => props.onSensorView(!props.sensorView)}
+        >
+          Sensor view
+        </button>
+      </div>
       <dl class="stats">
         <dt>Id</dt>
         <dd>{props.unit.id}</dd>
@@ -69,12 +84,39 @@ export function UnitPanel(props: {
         onInput={(value) => props.onAdjust({ integrity: value / 100 })}
         onDone={props.onDone}
       />
+      <label class="toggle">
+        <input
+          type="checkbox"
+          checked={props.unit.lamp}
+          disabled={type().lamp === undefined}
+          onChange={(e) => {
+            props.onAdjust({ lamp: e.currentTarget.checked })
+            props.onDone()
+          }}
+        />
+        Lamp on
+      </label>
       <h3>All of this type</h3>
       <dl class="stats">
         <dt>Operates on</dt>
         <dd>{media().join(', ')}</dd>
         <dt>Top speed</dt>
         <dd>{isMobile(type()) ? `${media().map((medium) => type().maxSpeed[medium]).join(', ')} m/s` : 'immobile'}</dd>
+        {type().sensors.map((sensor) => (
+          <>
+            <dt class="sensor">
+              <span class="swatch" style={{ background: SENSOR_COLORS[sensor.kind] }} />
+              {sensor.kind}
+            </dt>
+            <dd>
+              {sensor.range} m, {sensor.fieldOfView}°
+              <br />
+              {describeDirection(sensor)}
+            </dd>
+          </>
+        ))}
+        <dt>Lamp</dt>
+        <dd>{describeLamp(type().lamp)}</dd>
         <dt>Strength</dt>
         <dd>{type().strength.toFixed(2)}</dd>
         <dt>Combustible</dt>
@@ -93,6 +135,16 @@ export function UnitPanel(props: {
       </div>
     </section>
   )
+}
+
+function describeLamp(lamp: Lamp | undefined): string {
+  return lamp ? `${lamp.range} m, ${lamp.fieldOfView}°` : 'none'
+}
+
+function describeDirection({ direction, sweep }: Sensor): string {
+  if (sweep && sweep.angle >= 360) return `turns in ${sweep.period} s`
+  const middle = direction === 0 ? 'ahead' : `at ${direction}°`
+  return sweep ? `${middle} ±${sweep.angle / 2}°` : middle
 }
 
 function describeDepth({ operatesOn, minDepth, maxDepth }: ReturnType<typeof unitType>): string {

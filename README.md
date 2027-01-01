@@ -144,7 +144,20 @@ Conventions and decisions:
 - Units have imperfect information. Each keeps a map of its surroundings in `src/game/local-map.ts`,
   which only its sensors can add to, and must decide by that and not by what is true. It may know
   that another unit is there, but not its team. Everything keeps the time it was seen, and is trusted
-  less as it ages. The maps start empty and aren't saved. There are no sensors yet.
+  less as it ages. The maps start empty and aren't saved.
+- Sensors are part of a unit's type: kinds are in `src/world/sensors.ts`. Trees stop vision but not
+  lidar, and ground, rocks and towers stop both. Nearer units tell more: first a position, then a
+  type, then a team, which lidar never tells.
+- Each sensor has a narrow field of view and points in its own direction, relative to where the unit
+  faces. It can also sweep, within bounds or all around. Units don't see what no sensor points at.
+- Vision needs light. By moonlight it reaches a fifth as far, and so does telling types and teams apart.
+  Units have lamps that can be turned on. They light the ground in `src/game/light-map.ts`, once for
+  everyone, so any unit sees what stands in the light. A lamp itself is seen from afar, though not whose
+  it is. Lidar needs no light.
+- What sensors see is worked out in two ways, in `src/game/sight.ts`. The exact and slow one is for the
+  sensor view of the selected unit, and shows what is really there. The fast one is for the game: each
+  unit goes over its surroundings once for all its sensors, and each pair of units is checked once
+  for both, over all that the sensors passed since the last look. They differ only slightly, at the edges of what is hidden.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.
