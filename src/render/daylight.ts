@@ -23,7 +23,9 @@ const GROUND_NIGHT = new THREE.Color(0x1c2233)
  * trade places at the horizon, so the switch can't be seen.
  */
 export class Daylight {
-  /** Direct light from the sun or the moon. */
+  /** Unit vector toward the sun or the moon, whichever is up. */
+  readonly direction = new THREE.Vector3()
+  /** Direct light from the sun or the moon. SunShadow aims it. */
   readonly direct = new THREE.DirectionalLight()
   /** Soft light from the sky, and reflected from the ground. */
   readonly ambient = new THREE.HemisphereLight()
@@ -31,7 +33,7 @@ export class Daylight {
   /** Sets the time of day in hours, from 0 to 24. */
   setHour(hour: number): void {
     const angle = ((hour - 6) / 12) * Math.PI
-    const sun = this.direct.position.set(
+    const sun = this.direction.set(
       Math.cos(angle),
       Math.sin(angle) * Math.sin(PATH_TILT),
       -Math.sin(angle) * Math.cos(PATH_TILT),

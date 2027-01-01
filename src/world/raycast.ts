@@ -12,10 +12,7 @@ export function raycastGround(
   origin: Vector,
   direction: Vector,
 ): Vector | undefined {
-  let lowest = Infinity
-  let highest = -Infinity
-  for (const height of heightmap.chunkMin) lowest = Math.min(lowest, height)
-  for (const height of heightmap.chunkMax) highest = Math.max(highest, height)
+  const { lowest, highest } = heightmap.heightRange()
 
   // Only search where the ray is inside the box that holds the terrain.
   let start = 0

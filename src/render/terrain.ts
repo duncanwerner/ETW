@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { CHUNK_SIZE, SEA_LEVEL, type Heightmap } from '../world/heightmap.ts'
 import { BRUSH_OUTLINE_GLSL, type BrushOutline } from './brush-outline.ts'
 import { GROUND_OVERLAY_GLSL, type GroundOverlay } from './ground-overlay.ts'
+import { setFrustum } from './frustum.ts'
 import { HEIGHT_GLSL } from './height-texture.ts'
 
 /** Height between contour lines in meters. Major lines are drawn heavier. */
@@ -10,7 +11,8 @@ const CONTOUR_MAJOR = 25
 
 /**
  * Draws a heightmap as instances of one flat chunk grid, displaced in the
- * vertex shader. Only chunks in view are submitted, in a single draw call.
+ * vertex shader. Only chunks in view are submitted, in a single draw call. The
+ * shadow map gets one more, which adds chunks that cast shadows into view.
  */
 export class Terrain {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshLambertMaterial>
@@ -20,8 +22,11 @@ export class Terrain {
   private readonly heightmap: Heightmap
   private readonly chunks: { x: number; z: number; index: number }[] = []
   private readonly box = new THREE.Box3()
-  private readonly frustum = new THREE.Frustum()
-  private readonly viewProjection = new THREE.Matrix4()
+  private readonly viewFrustum = new THREE.Frustum()
+  private readonly shadowFrustum = new THREE.Frustum()
+  private visible = 0
+  /** Visible chunks plus those that only cast shadows. */
+  private total = 0
 
   constructor(
     heightmap: Heightmap,
@@ -50,44 +55,60 @@ export class Terrain {
     )
     // Culling happens per chunk in update().
     this.mesh.frustumCulled = false
+    this.mesh.castShadow = true
+    this.mesh.receiveShadow = true
+    this.mesh.customDepthMaterial = createTerrainDepthMaterial(heightTexture)
+    // Chunks that only cast shadows come last, and are left out of the view.
+    this.mesh.onBeforeShadow = () => (geometry.instanceCount = this.total)
+    this.mesh.onAfterShadow = () => (geometry.instanceCount = this.visible)
   }
 
   get visibleChunks(): number {
-    return this.mesh.geometry.instanceCount
+    return this.visible
   }
 
   set showContours(show: boolean) {
     this.contours.value = show
   }
 
-  /** Selects the chunks in view. Expects the camera's matrices to be current. */
-  update(camera: THREE.Camera): void {
-    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    this.frustum.setFromProjectionMatrix(this.viewProjection)
+  /** Selects the chunks to draw. Expects the cameras' matrices to be current. */
+  update(camera: THREE.Camera, shadowCamera: THREE.Camera): void {
+    setFrustum(this.viewFrustum, camera)
+    setFrustum(this.shadowFrustum, shadowCamera)
+    const casters: number[] = []
     let count = 0
     const { chunkMin, chunkMax } = this.heightmap
     for (const { x, z, index } of this.chunks) {
       this.box.min.set(x, chunkMin[index], z)
       this.box.max.set(x + CHUNK_SIZE, chunkMax[index], z + CHUNK_SIZE)
-      if (this.frustum.intersectsBox(this.box)) this.origins.setXY(count++, x, z)
+      if (this.viewFrustum.intersectsBox(this.box)) this.origins.setXY(count++, x, z)
+      else if (this.shadowFrustum.intersectsBox(this.box)) casters.push(x, z)
     }
-    this.mesh.geometry.instanceCount = count
+    this.visible = count
+    for (let i = 0; i < casters.length; i += 2) {
+      this.origins.setXY(count++, casters[i], casters[i + 1])
+    }
+    this.total = count
+    this.mesh.geometry.instanceCount = this.visible
     this.origins.needsUpdate = true
   }
 
   dispose(): void {
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()
+    this.mesh.customDepthMaterial?.dispose()
   }
 }
 
 function createChunkGeometry(): THREE.InstancedBufferGeometry {
   const side = CHUNK_SIZE + 1
   const positions = new Float32Array(side * side * 3)
+  const normals = new Float32Array(side * side * 3)
   for (let z = 0, i = 0; z < side; z++) {
     for (let x = 0; x < side; x++, i += 3) {
       positions[i] = x
       positions[i + 2] = z
+      normals[i + 1] = 1
     }
   }
   const indices = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * 6)
@@ -104,6 +125,9 @@ function createChunkGeometry(): THREE.InstancedBufferGeometry {
   }
   const geometry = new THREE.InstancedBufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  // The shader calculates its own, but three.js only offsets shadows along the
+  // normal if the geometry has some.
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   geometry.instanceCount = 0
   return geometry
@@ -190,6 +214,28 @@ function createTerrainMaterial(
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.02, 0.01), line);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), brushLine(vPosition));`,
+      )
+  }
+  return material
+}
+
+/** Draws the terrain into the shadow map, displaced like the terrain itself. */
+function createTerrainDepthMaterial(heightTexture: THREE.DataTexture): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial()
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.heightTexture = { value: heightTexture }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        attribute vec2 chunkOrigin;
+        ${HEIGHT_GLSL}`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        vec2 ground = chunkOrigin + position.xz;
+        vec3 transformed = vec3(ground.x, heightAt(ivec2(ground)), ground.y);`,
       )
   }
   return material

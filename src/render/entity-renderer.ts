@@ -3,6 +3,7 @@ import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CHUNK_SIZE, type Heightmap, type Region } from '../world/heightmap.ts'
 import { loadEntityModel } from './entity-models.ts'
+import { setFrustum } from './frustum.ts'
 
 interface Chunk {
   /** Transforms of the entities here, 16 numbers each, by type name. */
@@ -10,9 +11,17 @@ interface Chunk {
   box: THREE.Box3
   dirty: boolean
   visible: boolean
+  /** Out of view, but may cast shadows into it. */
+  casting: boolean
 }
 
-type Batch = THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>
+interface Batch {
+  mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>
+  /** How many entities are in view. They come first in the mesh. */
+  visible: number
+  /** As above, plus those that only cast shadows. */
+  total: number
+}
 
 /** Draws entities in one batch per type, leaving out chunks that are off screen. */
 export class EntityRenderer {
@@ -24,8 +33,8 @@ export class EntityRenderer {
   /** Loaded models by type name. Undefined while loading. */
   private readonly models = new Map<string, THREE.BufferGeometry | undefined>()
   private readonly batches = new Map<string, Batch>()
-  private readonly frustum = new THREE.Frustum()
-  private readonly viewProjection = new THREE.Matrix4()
+  private readonly viewFrustum = new THREE.Frustum()
+  private readonly shadowFrustum = new THREE.Frustum()
   private needsRebuild = true
   private needsRefill = true
 
@@ -37,6 +46,7 @@ export class EntityRenderer {
       box: new THREE.Box3(),
       dirty: true,
       visible: false,
+      casting: false,
     }))
   }
 
@@ -50,21 +60,24 @@ export class EntityRenderer {
     this.needsRebuild = true
   }
 
-  /** Prepares the next frame. Expects the camera's matrices to be current. */
-  update(camera: THREE.Camera): void {
+  /** Prepares the next frame. Expects the cameras' matrices to be current. */
+  update(camera: THREE.Camera, shadowCamera: THREE.Camera): void {
     if (this.needsRebuild) this.rebuild()
-    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    this.frustum.setFromProjectionMatrix(this.viewProjection)
+    setFrustum(this.viewFrustum, camera)
+    setFrustum(this.shadowFrustum, shadowCamera)
     for (const chunk of this.chunks) {
-      const visible = chunk.matrices.size > 0 && this.frustum.intersectsBox(chunk.box)
-      if (visible !== chunk.visible) this.needsRefill = true
+      const occupied = chunk.matrices.size > 0
+      const visible = occupied && this.viewFrustum.intersectsBox(chunk.box)
+      const casting = occupied && !visible && this.shadowFrustum.intersectsBox(chunk.box)
+      if (visible !== chunk.visible || casting !== chunk.casting) this.needsRefill = true
       chunk.visible = visible
+      chunk.casting = casting
     }
     if (this.needsRefill) this.refill()
   }
 
   dispose(): void {
-    for (const batch of this.batches.values()) batch.dispose()
+    for (const { mesh } of this.batches.values()) mesh.dispose()
     this.material.dispose()
   }
 
@@ -118,47 +131,57 @@ export class EntityRenderer {
     })
   }
 
-  /** Copies the transforms of visible chunks into the batches. */
+  /** Copies the transforms of the chunks to draw into the batches. */
   private refill(): void {
     this.needsRefill = false
+    const visible = this.chunks.filter((chunk) => chunk.visible)
+    const casting = this.chunks.filter((chunk) => chunk.casting)
     for (const [type, geometry] of this.models) {
       if (!geometry) continue
-      let count = 0
-      for (const { visible, matrices } of this.chunks) {
-        if (visible) count += (matrices.get(type)?.length ?? 0) / 16
-      }
-      const batch = this.batchFor(type, geometry, count)
-      batch.count = count
-      batch.visible = count > 0
-      if (count === 0) continue
+      const countIn = (chunks: Chunk[]) =>
+        chunks.reduce((sum, { matrices }) => sum + (matrices.get(type)?.length ?? 0) / 16, 0)
+      const visibleCount = countIn(visible)
+      const total = visibleCount + countIn(casting)
+      const batch = this.batchFor(type, geometry, total)
+      const { mesh } = batch
+      batch.visible = visibleCount
+      batch.total = total
+      mesh.count = visibleCount
+      mesh.visible = total > 0
+      if (total === 0) continue
       let offset = 0
-      for (const { visible, matrices } of this.chunks) {
-        const source = visible && matrices.get(type)
+      for (const { matrices } of [...visible, ...casting]) {
+        const source = matrices.get(type)
         if (!source) continue
-        batch.instanceMatrix.array.set(source, offset)
+        mesh.instanceMatrix.array.set(source, offset)
         offset += source.length
       }
-      batch.instanceMatrix.clearUpdateRanges()
-      batch.instanceMatrix.addUpdateRange(0, offset)
-      batch.instanceMatrix.needsUpdate = true
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0, offset)
+      mesh.instanceMatrix.needsUpdate = true
     }
   }
 
   /** Returns the batch of a type, replaced by a larger one if it is too small. */
   private batchFor(type: string, geometry: THREE.BufferGeometry, count: number): Batch {
     const existing = this.batches.get(type)
-    if (existing && existing.instanceMatrix.count >= count) return existing
+    if (existing && existing.mesh.instanceMatrix.count >= count) return existing
     if (existing) {
-      this.group.remove(existing)
-      existing.dispose()
+      this.group.remove(existing.mesh)
+      existing.mesh.dispose()
     }
     const capacity = Math.max(64, Math.ceil(count * 1.5))
-    const batch = new THREE.InstancedMesh(geometry, this.material, capacity)
-    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    const mesh = new THREE.InstancedMesh(geometry, this.material, capacity)
+    const batch: Batch = { mesh, visible: 0, total: 0 }
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     // Culling happens per chunk in update().
-    batch.frustumCulled = false
+    mesh.frustumCulled = false
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.onBeforeShadow = () => (mesh.count = batch.total)
+    mesh.onAfterShadow = () => (mesh.count = batch.visible)
     this.batches.set(type, batch)
-    this.group.add(batch)
+    this.group.add(mesh)
     return batch
   }
 }

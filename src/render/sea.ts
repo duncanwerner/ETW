@@ -23,6 +23,7 @@ export class Sea {
       createSeaMaterial(heightTexture, this.time, brushOutline, groundOverlay),
     )
     this.mesh.position.y = SEA_LEVEL
+    this.mesh.receiveShadow = true
   }
 
   update(dt: number): void {
@@ -55,6 +56,10 @@ function createSeaGeometry(heightmap: Heightmap): THREE.BufferGeometry {
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  // The shader calculates its own, but three.js only offsets shadows along the
+  // normal if the geometry has some.
+  const normals = positions.map((_, i) => (i % 3 === 1 ? 1 : 0))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geometry.setIndex(indices)
   return geometry
 }

@@ -3,6 +3,7 @@ import type { CameraState, OverlaySettings, TimeSettings } from '../settings.ts'
 import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
+import type { Heightmap } from '../world/heightmap.ts'
 import type { GameMap } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
@@ -10,6 +11,7 @@ import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
 import { Sea } from './sea.ts'
+import { SunShadow } from './sun-shadow.ts'
 import { Terrain } from './terrain.ts'
 
 export interface GameViewEvents {
@@ -50,6 +52,8 @@ export class GameView {
   private sea: Sea | undefined
   private showContours = false
   private readonly daylight = new Daylight()
+  private readonly sunShadow = new SunShadow(this.daylight.direct)
+  private heightmap: Heightmap | undefined
   private time: TimeSettings = { hour: 12, running: false, dayMinutes: 10 }
   private lastFrame = performance.now()
   private statsStart = this.lastFrame
@@ -63,6 +67,7 @@ export class GameView {
       antialias: true,
       powerPreference: 'high-performance',
     })
+    this.renderer.shadowMap.enabled = true
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
@@ -101,6 +106,7 @@ export class GameView {
     this.ground = new GroundGrid(heightmap)
     this.groundOverlay.setMap(this.ground, entities)
     entities.takeChanges() // Everything so far is about to be drawn anyway.
+    this.heightmap = heightmap
     this.entities = entities
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
@@ -142,6 +148,7 @@ export class GameView {
     this.editor.dispose()
     this.removeMap()
     this.groundOverlay.dispose()
+    this.daylight.direct.dispose()
     this.renderer.dispose()
   }
 
@@ -159,6 +166,7 @@ export class GameView {
     this.entityRenderer = undefined
     this.entities = undefined
     this.ground = undefined
+    this.heightmap = undefined
     this.terrain = undefined
     this.sea = undefined
     this.heightTexture = undefined
@@ -173,9 +181,9 @@ export class GameView {
     this.rtsCamera.followsGround = !this.editor.isEditing
     this.rtsCamera.update(dt)
     this.editor.update(dt)
-    this.updateTime(dt)
+    this.updateLight(dt)
     this.updateEntities()
-    this.terrain?.update(this.rtsCamera.camera)
+    this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)
 
@@ -185,10 +193,15 @@ export class GameView {
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
   }
 
-  private updateTime(dt: number): void {
+  private updateLight(dt: number): void {
     const { running, dayMinutes } = this.time
     if (running) this.time.hour = (this.time.hour + (dt * 24) / (dayMinutes * 60)) % 24
     this.daylight.setHour(this.time.hour)
+    if (!this.heightmap) return
+    const { width, depth } = this.heightmap
+    const { camera, state } = this.rtsCamera
+    const extent = { width, depth, ...this.heightmap.heightRange() }
+    this.sunShadow.update(this.daylight.direction, camera, state.distance, extent)
   }
 
   private updateEntities(): void {
@@ -202,7 +215,7 @@ export class GameView {
         z1: (cells.z1 + 1) * CELL_SIZE,
       })
     }
-    this.entityRenderer?.update(this.rtsCamera.camera)
+    this.entityRenderer?.update(this.rtsCamera.camera, this.sunShadow.camera)
   }
 
   private reportStats(now: number): void {

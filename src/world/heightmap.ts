@@ -83,6 +83,15 @@ export class Heightmap {
     )
   }
 
+  /** The lowest and highest ground on the map, in meters. */
+  heightRange(): { lowest: number; highest: number } {
+    let lowest = Infinity
+    let highest = -Infinity
+    for (const height of this.chunkMin) lowest = Math.min(lowest, height)
+    for (const height of this.chunkMax) highest = Math.max(highest, height)
+    return { lowest, highest }
+  }
+
   /** Whether a position in meters lies on the map. */
   contains(x: number, z: number): boolean {
     return this.hasChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))

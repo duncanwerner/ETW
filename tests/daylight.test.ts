@@ -5,8 +5,8 @@ import { Daylight } from '../src/render/daylight.ts'
 function at(hour: number) {
   const daylight = new Daylight()
   daylight.setHour(hour)
-  const { direct, ambient } = daylight
-  return { direct: direct.intensity, ambient: ambient.intensity, color: direct.color, position: direct.position }
+  const { direct, ambient, direction } = daylight
+  return { direct: direct.intensity, ambient: ambient.intensity, color: direct.color, position: direction }
 }
 
 test('the sun rises in the east, is highest at noon and sets in the west', () => {
