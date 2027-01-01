@@ -27,7 +27,7 @@ reach the dev server, including the source code, so stop it when you are done.
 Play starts the game clock, and day and night pass with it. The day length sets the speed of the
 whole game, so fires burn faster when days are shorter. The game runs on a copy of the map:
 the editing tools still work, but Stop discards their changes and returns to the map as it was. The Ignite tool, which sets fire to trees,
-is only there during a game.
+is only there during a game. Lock sun keeps the light as it is at the start while time passes.
 
 The current map is saved in the browser as you work. There is only one, and browsers keep it
 separately for each address, so use Export and Import to keep copies or to move a map to another

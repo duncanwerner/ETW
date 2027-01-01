@@ -29,6 +29,11 @@ export class GameClock {
     return this.hours % 24
   }
 
+  /** The time of day when a game starts. */
+  get startHour(): number {
+    return this.settings.hour
+  }
+
   /** Counts from 1, and increases at midnight. */
   get day(): number {
     return Math.floor(this.hours / 24) + 1

@@ -48,6 +48,7 @@ function App() {
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
+    lockSun: false,
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
@@ -238,6 +239,7 @@ function App() {
     updateScatter({})
     updateOverlay({})
     view.setContours(settings.showContours)
+    view.sunLocked = settings.lockSun
     void loadMap()
 
     // Saving copies the whole map, so leave it until a stroke is finished.
@@ -255,6 +257,11 @@ function App() {
       view = undefined
     }
   })
+
+  const toggleLockSun = (lock: boolean) => {
+    settings.lockSun = lock
+    if (view) view.sunLocked = lock
+  }
 
   const toggleContours = (show: boolean) => {
     settings.showContours = show
@@ -309,6 +316,14 @@ function App() {
         <Show when={!inGame()}>
           <TimePanel hour={time().hour} onChange={(hour) => updateTime({ hour })} />
         </Show>
+        <label class="toggle" title="Time passes, but the sun stays where it is when the game starts">
+          <input
+            type="checkbox"
+            checked={settings.lockSun}
+            onChange={(e) => toggleLockSun(e.currentTarget.checked)}
+          />
+          Lock sun
+        </label>
         <label class="toggle">
           Hemisphere
           <select

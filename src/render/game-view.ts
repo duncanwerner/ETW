@@ -44,6 +44,8 @@ const STATS_INTERVAL_MS = 500
 export class GameView {
   readonly editor: TerrainEditor
   readonly clock = new GameClock()
+  /** Keeps the sun where it is when a game starts. */
+  sunLocked = false
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly rtsCamera: RtsCamera
@@ -207,7 +209,7 @@ export class GameView {
   }
 
   private updateLight(): void {
-    this.daylight.setHour(this.clock.hour, this.hemisphere)
+    this.daylight.setHour(this.sunLocked ? this.clock.startHour : this.clock.hour, this.hemisphere)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera

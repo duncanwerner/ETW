@@ -10,6 +10,8 @@ export interface Settings {
   scatter: ScatterSettings
   overlay: OverlaySettings
   time: ClockSettings
+  /** Keeps the sun where it is when a game starts, while time passes. */
+  lockSun: boolean
   /** Absent until a camera has been saved for the current map. */
   camera?: CameraState
 }
@@ -86,7 +88,7 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     return { ...defaults }
   }
   if (typeof saved !== 'object' || saved === null) return { ...defaults }
-  const { showContours, overlay, time, camera, ...rest } = saved as Record<string, unknown>
+  const { showContours, overlay, time, lockSun, camera, ...rest } = saved as Record<string, unknown>
   // Settings saved by earlier versions lack the newer fields of these.
   const brush = { ...defaults.brush, ...(rest.brush as object | undefined) }
   const scatter = { ...defaults.scatter, ...(rest.scatter as object | undefined) }
@@ -96,6 +98,7 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     scatter: isScatter(scatter) ? scatter : defaults.scatter,
     overlay: isOverlay(overlay) ? overlay : defaults.overlay,
     time: isTime(time) ? time : defaults.time,
+    lockSun: typeof lockSun === 'boolean' ? lockSun : defaults.lockSun,
     camera: isCameraState(camera) ? camera : defaults.camera,
   }
 }
