@@ -5,6 +5,7 @@ A terrain editor and, eventually, a tower defense game. Built with Vite, SolidJS
 ```sh
 npm install
 npm run dev     # start the dev server
+npm run tunnel  # share the running dev server at a temporary public address (needs cloudflared)
 npm test        # run the unit tests
 npm run build   # type-check and build for production
 ```
