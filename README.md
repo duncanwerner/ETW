@@ -25,9 +25,11 @@ reach the dev server, including the source code, so stop it when you are done.
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
 Play starts the game clock, and day and night pass with it. The day length sets the speed of the
-whole game, so fires burn faster when days are shorter. The game runs on a copy of the map:
-the editing tools still work, but Stop discards their changes and returns to the map as it was. The Ignite tool, which sets fire to trees,
-and the Explode tool are only there during a game. Lock sun keeps the light as it is at the start while time passes.
+whole game, so fires burn faster when days are shorter. Lock sun keeps the light as it is at the
+start while time passes.
+
+The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
+and returns to the map as it was. The Ignite and Explode tools are only there during a game.
 
 The Select tool shows the data of the tree or rock you click, which updates during a game. It stays
 selected while you use other tools, until you press Esc.
@@ -110,8 +112,7 @@ done
 - `src/game/`: what happens while playing. So far the clock, fires, explosions and craters.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
-  The effects lab shows all of them, and the game uses burning trees and
-  explosions.
+  The effects lab shows all of them, and the game uses burning trees and explosions.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `tests/`: unit tests for everything that works without a GPU.
 
@@ -142,8 +143,10 @@ Conventions and decisions:
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
   things with the same formula that fires spread with. They dig craters into the game's copy of the
   map, which get deeper with each blast up to a limit.
-- `effects-renderer.ts` draws explosions, and trees that are partly burned, one by one. `entity-renderer.ts` draws all
-  others in batches, including charred ones.
+- `effects-renderer.ts` draws explosions, and the trees that are partly burned, one by one.
+  `entity-renderer.ts` draws all other entities in batches, including charred trees.
+- Anything that happens in a game runs on the seconds that the game clock returns, not on real time,
+  so that pausing and the day length apply to it.
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
   shows trees charring without them.
 - Burning trees take their flame positions from the surface of their model, so new models need no
