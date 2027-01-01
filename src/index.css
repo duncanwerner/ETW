@@ -236,6 +236,19 @@ body {
   font-size: 14px;
 }
 
+.entity-panel h3 {
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid #36414d;
+  color: #9aa5b1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.entity-panel h3 + .stats {
+  margin-top: 4px;
+}
+
 .entity-panel h2::first-letter {
   text-transform: uppercase;
 }

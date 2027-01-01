@@ -21,8 +21,9 @@ const FIELDS: Record<EntityField, { label: string; format: (value: number, entit
 }
 const NAMES = Object.keys(ENTITY_FIELDS) as EntityField[]
 
-/** Shows everything stored for the selected entity. */
+/** Shows everything stored for the selected entity, and what it has in common with its type. */
 export function EntityPanel(props: { entity: SelectedEntity; onClose: () => void }) {
+  const type = () => entityType(props.entity.type)
   return (
     <section class="panel entity-panel" aria-label="Selected entity">
       <header>
@@ -40,6 +41,15 @@ export function EntityPanel(props: { entity: SelectedEntity; onClose: () => void
             <dd>{FIELDS[name].format(props.entity[name], props.entity)}</dd>
           </>
         ))}
+      </dl>
+      <h3>All of this type</h3>
+      <dl class="stats">
+        <dt>Tilts</dt>
+        <dd>{type().tilts ? 'yes' : 'no'}</dd>
+        <dt>Size</dt>
+        <dd>{type().model.size} m</dd>
+        <dt>Footprint</dt>
+        <dd>{type().footprint} m</dd>
       </dl>
     </section>
   )
