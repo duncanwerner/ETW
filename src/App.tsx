@@ -10,12 +10,14 @@ import {
   type BrushSettings,
   type CameraState,
   type OverlaySettings,
+  type TimeSettings,
 } from './settings.ts'
 import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
 import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
+import { TimePanel } from './ui/TimePanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
 import { generateMap, MAP_SHAPES, type MapShape } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
@@ -39,10 +41,12 @@ function App() {
     brush: { tool: null, radius: 25, strength: 0.25 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
+    time: { hour: 14.5, running: false, dayMinutes: 10 },
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
+  const [time, setTime] = createSignal<TimeSettings>(settings.time)
 
   const save = async () => {
     if (!view || !current) return
@@ -137,6 +141,14 @@ function App() {
     view?.setOverlay(settings.overlay)
   }
 
+  const updateTime = (change: Partial<TimeSettings>) => {
+    // The clock may have moved on since it was last copied from the view.
+    const hour = settings.time.running && view ? view.hour : settings.time.hour
+    settings.time = { ...settings.time, hour, ...change }
+    setTime(settings.time)
+    view?.setTime(settings.time)
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey) return
     const key = event.key.toLowerCase()
@@ -161,7 +173,10 @@ function App() {
 
   onSettled(() => {
     view = new GameView(canvas, {
-      onStats: setStats,
+      onStats: (latest) => {
+        setStats(latest)
+        if (settings.time.running) updateTime({})
+      },
       onRamp: setRamp,
       onEdit: () => {
         showHistory()
@@ -169,6 +184,7 @@ function App() {
       },
     })
     updateBrush({})
+    view.setTime(settings.time)
     updateScatter({})
     updateOverlay({})
     view.setContours(settings.showContours)
@@ -235,6 +251,7 @@ function App() {
           />
           Contours (5m / 25m)
         </label>
+        <TimePanel time={time()} onChange={updateTime} />
         <OverlayPanel overlay={overlay()} onChange={updateOverlay} />
         <EditPanel
           brush={brush()}

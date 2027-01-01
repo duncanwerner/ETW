@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import type { CameraState, OverlaySettings } from '../settings.ts'
+import type { CameraState, OverlaySettings, TimeSettings } from '../settings.ts'
 import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { GameMap } from '../world/map-store.ts'
+import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
@@ -48,6 +49,8 @@ export class GameView {
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
+  private readonly daylight = new Daylight()
+  private time: TimeSettings = { hour: 12, running: false, dayMinutes: 10 }
   private lastFrame = performance.now()
   private statsStart = this.lastFrame
   private frames = 0
@@ -63,9 +66,7 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    const sun = new THREE.DirectionalLight(0xfff1dc, 3)
-    sun.position.set(-1, 1.1, -0.6)
-    this.scene.add(sun, new THREE.HemisphereLight(0xbfd8ff, 0x4a4030, 1.5))
+    this.scene.add(this.daylight.direct, this.daylight.ambient)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -120,6 +121,15 @@ export class GameView {
     this.groundOverlay.configure(settings)
   }
 
+  /** The current time of day, in hours. */
+  get hour(): number {
+    return this.time.hour
+  }
+
+  setTime(settings: TimeSettings): void {
+    this.time = { ...settings }
+  }
+
   setContours(show: boolean): void {
     this.showContours = show
     if (this.terrain) this.terrain.showContours = show
@@ -163,6 +173,7 @@ export class GameView {
     this.rtsCamera.followsGround = !this.editor.isEditing
     this.rtsCamera.update(dt)
     this.editor.update(dt)
+    this.updateTime(dt)
     this.updateEntities()
     this.terrain?.update(this.rtsCamera.camera)
     this.sea?.update(dt)
@@ -172,6 +183,12 @@ export class GameView {
     this.frames++
     this.cpuTotal += end - start
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
+  }
+
+  private updateTime(dt: number): void {
+    const { running, dayMinutes } = this.time
+    if (running) this.time.hour = (this.time.hour + (dt * 24) / (dayMinutes * 60)) % 24
+    this.daylight.setHour(this.time.hour)
   }
 
   private updateEntities(): void {

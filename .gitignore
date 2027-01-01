@@ -25,3 +25,6 @@ dist-ssr
 
 # Placeholder art. See README.md for how to get it.
 /public/placeholder/
+
+# Full asset kits for the asset browser (assets.html). See README.md.
+/kits/

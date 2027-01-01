@@ -8,6 +8,7 @@ export interface Settings {
   brush: BrushSettings
   scatter: ScatterSettings
   overlay: OverlaySettings
+  time: TimeSettings
   /** Absent until a camera has been saved for the current map. */
   camera?: CameraState
 }
@@ -29,6 +30,18 @@ export interface OverlaySettings {
   /** Deepest usable water, in meters. */
   maxDepth: number
 }
+
+export interface TimeSettings {
+  /** Time of day, from 0 up to 24. */
+  hour: number
+  /** Whether time passes. */
+  running: boolean
+  /** Real minutes that a full day and night take. */
+  dayMinutes: number
+}
+
+export const MIN_DAY_MINUTES = 1
+export const MAX_DAY_MINUTES = 60
 
 export const MIN_RADIUS = 2
 export const MAX_RADIUS = 150
@@ -79,12 +92,13 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     return { ...defaults }
   }
   if (typeof saved !== 'object' || saved === null) return { ...defaults }
-  const { showContours, brush, scatter, overlay, camera } = saved as Record<string, unknown>
+  const { showContours, brush, scatter, overlay, time, camera } = saved as Record<string, unknown>
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     brush: isBrush(brush) ? brush : defaults.brush,
     scatter: isScatter(scatter) ? scatter : defaults.scatter,
     overlay: isOverlay(overlay) ? overlay : defaults.overlay,
+    time: isTime(time) ? time : defaults.time,
     camera: isCameraState(camera) ? camera : defaults.camera,
   }
 }
@@ -113,6 +127,16 @@ function isOverlay(value: unknown): value is OverlaySettings {
   if (typeof value !== 'object' || value === null) return false
   const { visible, maxSlope, maxDepth } = value as Record<string, unknown>
   return typeof visible === 'boolean' && Number.isFinite(maxSlope) && Number.isFinite(maxDepth)
+}
+
+function isTime(value: unknown): value is TimeSettings {
+  if (typeof value !== 'object' || value === null) return false
+  const { hour, running, dayMinutes } = value as Record<string, unknown>
+  return (
+    typeof hour === 'number' && hour >= 0 && hour < 24 &&
+    typeof running === 'boolean' &&
+    typeof dayMinutes === 'number' && dayMinutes >= MIN_DAY_MINUTES && dayMinutes <= MAX_DAY_MINUTES
+  )
 }
 
 function isCameraState(value: unknown): value is CameraState {
