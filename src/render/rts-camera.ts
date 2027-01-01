@@ -12,14 +12,15 @@ const MAX_PITCH = THREE.MathUtils.degToRad(89)
 const GROUND_CLEARANCE = 3
 
 const KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF',
   'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
 ])
 
 /**
  * Orbits a target point on the ground.
- * Left or middle drag and WASD/arrows pan, right drag and Q/E rotate, and the
- * wheel zooms toward the cursor.
+ * Left or middle drag and WASD/arrows pan, and the wheel zooms toward the cursor.
+ * Right drag rotates and tilts, as does left drag with Alt (Option on a Mac) for
+ * trackpads. Q/E rotate and R/F tilt.
  */
 export class RtsCamera {
   readonly camera = new THREE.PerspectiveCamera(FOV)
@@ -93,6 +94,8 @@ export class RtsCamera {
       this.clampTarget()
     }
     this.yaw += (pressed('KeyQ') - pressed('KeyE')) * dt * 1.5
+    const pitch = this.pitch + (pressed('KeyR') - pressed('KeyF')) * dt
+    this.pitch = THREE.MathUtils.clamp(pitch, MIN_PITCH, MAX_PITCH)
 
     if (this.followsGround) {
       // Gradually, so that panning over hills doesn't jolt.
@@ -171,12 +174,13 @@ export class RtsCamera {
   }
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (this.drag || (event.button === 0 && !this.leftButtonPans)) return
+    const rotates = event.button === 2 || (event.button === 0 && event.altKey)
+    if (this.drag || (event.button === 0 && !rotates && !this.leftButtonPans)) return
     const anchor = this.pointOnPlane(event, this.target.y)
     if (!anchor) return
     event.preventDefault() // Stops middle-click autoscroll.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    this.drag = { pointerId: event.pointerId, mode: event.button === 2 ? 'rotate' : 'pan', anchor }
+    this.drag = { pointerId: event.pointerId, mode: rotates ? 'rotate' : 'pan', anchor }
     this.element.setPointerCapture(event.pointerId)
   }
 

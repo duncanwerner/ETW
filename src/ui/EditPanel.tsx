@@ -24,6 +24,8 @@ export const TOOLS: readonly { id: Tool; label: string }[] = [
 
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
+const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
+
 export function EditPanel(props: {
   brush: BrushSettings
   scatter: ScatterSettings
@@ -69,6 +71,9 @@ export function EditPanel(props: {
           />
           <output>{props.brush.radius}m</output>
         </label>
+      </Show>
+      <Show when={props.brush.tool === null}>
+        <p class="hint">Turn: right-drag, {ALT_KEY}-drag, or Q E R F</p>
       </Show>
       <Show when={props.brush.tool === 'ramp'}>
         <p class="hint">

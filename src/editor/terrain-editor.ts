@@ -196,7 +196,8 @@ export class TerrainEditor {
   }
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || !this.settings || this.isEditing) return
+    // Dragging with Alt rotates the camera instead.
+    if (event.button !== 0 || event.altKey || !this.settings || this.isEditing) return
     this.trackPointer(event)
     const start = this.pick()
     if (!start) return
