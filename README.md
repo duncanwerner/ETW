@@ -124,6 +124,8 @@ Conventions and decisions:
   is passable. That depends on who is asking, so units compare the facts with their own limits.
 - Trees and rocks are entities, separate from the grid. Each has a type name, such as `common tree`, which
   decides its model and starting values. The grid only records which entity occupies a cell.
+- Rocks tilt with the ground and sink until nothing hangs in the air, while trees stand upright. This
+  is worked out from the heights whenever they change, and not stored.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.
 - Particles are flat sprites that face the camera, moved and sorted on the CPU and drawn in one call.

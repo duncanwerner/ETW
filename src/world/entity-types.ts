@@ -12,6 +12,8 @@ export interface EntityType {
   }
   /** Radius of the ground it occupies at scale 1, in meters. 0 occupies nothing. */
   footprint: number
+  /** Whether it lies along the ground, like a rock. Others stand upright, like trees. */
+  tilts: boolean
   /** Starting values where they differ from ENTITY_FIELDS. */
   defaults: Partial<Record<EntityField, number>>
   /** Where the scatter tool may put it. */
@@ -29,6 +31,7 @@ const commonTree = (name: string, model: string, size: number): EntityType => ({
   name,
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1,
+  tilts: false,
   defaults: { strength: 0.3, combustible: 1 },
   scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
 })
@@ -37,6 +40,7 @@ const deadTree = (name: string, model: string, size: number): EntityType => ({
   name,
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1,
+  tilts: false,
   defaults: { strength: 0.2, combustible: 1 },
   scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
 })
@@ -45,6 +49,7 @@ const mediumRock = (name: string, model: string, size: number): EntityType => ({
   name,
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1.5,
+  tilts: true,
   defaults: { strength: 0.9 },
   scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
 })
@@ -76,6 +81,7 @@ export const ENTITY_TYPES: readonly EntityType[] = [
 const UNKNOWN_TYPE: Omit<EntityType, 'name'> = {
   model: { file: '', size: 4 },
   footprint: 1,
+  tilts: false,
   defaults: {},
   scatter: { maxSlope: 90, minHeight: -Infinity, maxHeight: Infinity },
 }

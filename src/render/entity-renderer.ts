@@ -4,11 +4,18 @@ import { burnStage } from '../world/burning.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CHUNK_SIZE, type Heightmap, type Region } from '../world/heightmap.ts'
+import { restOnGround } from '../world/resting.ts'
 import { loadEntityModel, type EntityModel } from './entity-models.ts'
 import { setFrustum } from './frustum.ts'
 
 /** Added to a type's name for its entities that are burned out, which look different. */
 const BURNED = ' (burned)'
+
+/** Radius of the base of things that tilt, as a share of their size. */
+const BASE_RADIUS = 0.42
+/** Ground this far away can tilt something, in meters. */
+const TILT_REACH = 4
+const UP = new THREE.Vector3(0, 1, 0)
 
 interface Chunk {
   /** Transforms of the entities here, 16 numbers each, by type name. */
@@ -62,8 +69,8 @@ export class EntityRenderer {
 
   /** Call when entities or the ground changed. Takes an area in meters. */
   invalidate({ x0, z0, x1, z1 }: Region): void {
-    for (let cz = this.chunkZ(z0); cz <= this.chunkZ(z1); cz++) {
-      for (let cx = this.chunkX(x0); cx <= this.chunkX(x1); cx++) {
+    for (let cz = this.chunkZ(z0 - TILT_REACH); cz <= this.chunkZ(z1 + TILT_REACH); cz++) {
+      for (let cx = this.chunkX(x0 - TILT_REACH); cx <= this.chunkX(x1 + TILT_REACH); cx++) {
         this.chunks[cz * this.heightmap.chunksX + cx].dirty = true
       }
     }
@@ -72,7 +79,7 @@ export class EntityRenderer {
 
   /** Finds the first entity that a ray hits. */
   pick(raycaster: THREE.Raycaster): { id: number; distance: number } | undefined {
-    const { count, types, typeIndex, fields } = this.entities
+    const { count, types, typeIndex } = this.entities
     const mesh = new THREE.Mesh()
     const hits: THREE.Intersection[] = []
     let nearest: { id: number; distance: number } | undefined
@@ -80,15 +87,9 @@ export class EntityRenderer {
       const isBurned = burnStage(this.entities, slot) === 'burned out'
       const model = this.models.get(types[typeIndex[slot]] + (isBurned ? BURNED : ''))
       if (!model) continue
-      const x = fields.x[slot]
-      const z = fields.z[slot]
-      const scale = fields.scale[slot]
       mesh.geometry = model.geometry
       mesh.material = model.material
-      mesh.matrixWorld
-        .makeRotationY(fields.rotation[slot])
-        .scale(new THREE.Vector3(scale, scale, scale))
-        .setPosition(x, this.heightmap.heightAt(x, z), z)
+      this.placeEntity(slot, mesh.matrixWorld)
       hits.length = 0
       mesh.raycast(raycaster, hits) // Rules out most by their size first.
       for (const { distance } of hits) {
@@ -137,6 +138,7 @@ export class EntityRenderer {
     const sizes = types.map((name) => entityType(name).model.size)
     for (const name of types) this.requestModel(name)
     const position = new THREE.Vector3()
+    const matrix = new THREE.Matrix4()
     for (let slot = 0; slot < count; slot++) {
       const x = fields.x[slot]
       const z = fields.z[slot]
@@ -145,20 +147,36 @@ export class EntityRenderer {
       const stage = burnStage(this.entities, slot)
       if (stage === 'partly burned') continue
       const scale = fields.scale[slot]
-      const y = this.heightmap.heightAt(x, z)
       const type = types[typeIndex[slot]] + (stage === 'burned out' ? BURNED : '')
       let matrices = chunk.matrices.get(type)
       if (!matrices) chunk.matrices.set(type, (matrices = []))
-      const cos = Math.cos(fields.rotation[slot]) * scale
-      const sin = Math.sin(fields.rotation[slot]) * scale
-      matrices.push(cos, 0, -sin, 0, 0, scale, 0, 0, sin, 0, cos, 0, x, y, z, 1)
+      this.placeEntity(slot, matrix).toArray(matrices, matrices.length)
+      const y = matrix.elements[13]
       const reach = sizes[typeIndex[slot]] * scale
-      chunk.box.expandByPoint(position.set(x - reach, y, z - reach))
+      chunk.box.expandByPoint(position.set(x - reach, y - reach, z - reach))
       chunk.box.expandByPoint(position.set(x + reach, y + reach, z + reach))
     }
     for (const chunk of this.chunks) chunk.dirty = false
     this.needsRebuild = false
     this.needsRefill = true
+  }
+
+  /** Sets a matrix to where an entity is, and how it lies or stands there. */
+  private placeEntity(slot: number, matrix: THREE.Matrix4): THREE.Matrix4 {
+    const { types, typeIndex, fields } = this.entities
+    const { tilts, model } = entityType(types[typeIndex[slot]])
+    const x = fields.x[slot]
+    const z = fields.z[slot]
+    const scale = fields.scale[slot]
+    const turn = new THREE.Quaternion().setFromAxisAngle(UP, fields.rotation[slot])
+    let y: number
+    if (tilts) {
+      const resting = restOnGround(this.heightmap, x, z, model.size * scale * BASE_RADIUS)
+      y = resting.y
+      const up = new THREE.Vector3(-resting.slopeX, 1, -resting.slopeZ).normalize()
+      turn.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, up))
+    } else y = this.heightmap.heightAt(x, z)
+    return matrix.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(scale, scale, scale))
   }
 
   private requestModel(type: string): void {
