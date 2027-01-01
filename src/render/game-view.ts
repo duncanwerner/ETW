@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
 import { Selection, type SelectedEntity } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
+import { Craters } from '../game/craters.ts'
 import { explode } from '../game/explosions.ts'
 import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
-import type { Heightmap } from '../world/heightmap.ts'
+import type { Heightmap, Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
@@ -70,6 +71,7 @@ export class GameView {
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
   private fires: Fires | undefined
+  private craters: Craters | undefined
   private entityRenderer: EntityRenderer | undefined
   private readonly effectsRenderer = new EffectsRenderer()
   private readonly selectionRing = new SelectionRing()
@@ -101,12 +103,7 @@ export class GameView {
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
-      onChange: (region) => {
-        if (this.heightTexture) updateGridTexture(this.heightTexture, region)
-        if (this.ground) this.groundOverlay.updateGround(this.ground.update(region))
-        // Samples are 1m apart, so the region is also an area in meters.
-        this.entityRenderer?.invalidate(region)
-      },
+      onChange: this.updateGround,
       onEdit: events.onEdit,
       onRamp: events.onRamp,
       onExplode: this.explode,
@@ -140,6 +137,7 @@ export class GameView {
     this.heightmap = heightmap
     this.hemisphere = hemisphere
     this.entities = entities
+    this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
     this.fires = new Fires({ entities, scorch: this.scorch })
@@ -213,6 +211,7 @@ export class GameView {
     this.terrain = undefined
     this.sea = undefined
     this.heightTexture = undefined
+    this.craters = undefined
     this.scorch = undefined
     this.scorchTexture = undefined
   }
@@ -257,9 +256,20 @@ export class GameView {
   }
 
   private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {
-    if (!this.entities || !this.scorch) return
-    explode({ entities: this.entities, scorch: this.scorch }, { x, z }, radius)
+    const { entities, scorch, craters } = this
+    if (!entities || !scorch || !craters) return
+    // First, to start from the ground as it was.
     this.effectsRenderer.explode(x, z, radius)
+    const changed = explode({ entities, scorch, craters }, { x, z }, radius)
+    if (changed) this.updateGround(changed)
+  }
+
+  /** Brings everything up to date with height samples that changed. */
+  private updateGround = (region: Region): void => {
+    if (this.heightTexture) updateGridTexture(this.heightTexture, region)
+    if (this.ground) this.groundOverlay.updateGround(this.ground.update(region))
+    // Samples are 1m apart, so the region is also an area in meters.
+    this.entityRenderer?.invalidate(region)
   }
 
   /** Finds what was clicked. Entities behind a hill don't count. */

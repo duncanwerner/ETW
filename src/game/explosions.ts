@@ -1,5 +1,7 @@
 import type { EntityStore } from '../world/entities.ts'
+import type { Region } from '../world/heightmap.ts'
 import type { ScorchMap } from '../world/scorch.ts'
+import type { Craters } from './craters.ts'
 import { igniteAround } from './fires.ts'
 
 /**
@@ -14,14 +16,15 @@ const SCORCH_RADIUS = 0.6
 
 /**
  * Damages everything within a radius, destroys what has no integrity left, sets
- * fire to some of the rest, and burns the ground.
+ * fire to some of the rest, burns the ground and digs a crater. Returns the height
+ * samples that changed.
  */
 export function explode(
-  { entities, scorch }: { entities: EntityStore; scorch: ScorchMap },
+  { entities, scorch, craters }: { entities: EntityStore; scorch: ScorchMap; craters: Craters },
   { x, z }: { x: number; z: number },
   radius: number,
   random: () => number = Math.random,
-): void {
+): Region | undefined {
   for (const id of entities.findWithin(x, z, radius)) {
     const entity = entities.get(id)!
     const distance = Math.hypot(entity.x - x, entity.z - z)
@@ -32,6 +35,7 @@ export function explode(
   // Reaches past the blast, but with little chance.
   igniteAround(entities, { x, z }, radius / 2, HEAT, random)
   scorch.burn(x, z, radius * SCORCH_RADIUS, 1)
+  return craters.dig(x, z, radius)
 }
 
 /** From 1 at the center to 0 at the edge, where the distance is 1. */

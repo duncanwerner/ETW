@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Craters } from '../src/game/craters.ts'
 import { explode } from '../src/game/explosions.ts'
 import { burnStage } from '../src/world/burning.ts'
 import { EntityStore } from '../src/world/entities.ts'
+import { Heightmap } from '../src/world/heightmap.ts'
 import { ScorchMap } from '../src/world/scorch.ts'
 
 const size = { width: 128, depth: 128 }
@@ -12,7 +14,8 @@ function blast(things: { type: string; distance: number; integrity?: number }[],
   const entities = new EntityStore(size)
   const scorch = new ScorchMap(size)
   const ids = things.map(({ distance, ...entity }) => entities.add({ ...entity, x: 60 + distance, z: 60 }))
-  explode({ entities, scorch }, center, 20, random)
+  const craters = new Craters(new Heightmap(2, 2, () => true))
+  explode({ entities, scorch, craters }, center, 20, random)
   return { entities, scorch, things: ids.map((id) => entities.get(id)) }
 }
 

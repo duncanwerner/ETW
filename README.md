@@ -107,7 +107,7 @@ done
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
-- `src/game/`: what happens while playing. So far the clock, fires and explosions.
+- `src/game/`: what happens while playing. So far the clock, fires, explosions and craters.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
   The effects lab shows all of them, and the game uses burning trees and
@@ -140,7 +140,8 @@ Conventions and decisions:
 - Burnt ground is a layer of its own, with 1m squares, that the terrain's shader reads. It is a
   record of what happened, unlike the ground grid, and isn't saved with the map.
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
-  things with the same formula that fires spread with.
+  things with the same formula that fires spread with. They dig craters into the game's copy of the
+  map, which get deeper with each blast up to a limit.
 - `effects-renderer.ts` draws explosions, and trees that are partly burned, one by one. `entity-renderer.ts` draws all
   others in batches, including charred ones.
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
