@@ -1,0 +1,10 @@
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.choices.styles {
+  grid-template-columns: 1fr;
+}

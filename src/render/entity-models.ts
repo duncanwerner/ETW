@@ -105,6 +105,7 @@ function createTextured(meshes: ModelMesh[], size: number, file: string): Entity
 function simplify(source: THREE.MeshStandardMaterial, vertexColors: boolean): THREE.Material {
   const { color, map, alphaTest, side } = source
   const material = new THREE.MeshLambertMaterial({ color, map, alphaTest, side, vertexColors })
+  material.name = source.name
   // Leaves have normals that point away from the tree. Keep them on both sides,
   // or leaves seen from behind would be lit as if they faced into it.
   material.onBeforeCompile = (shader) => {

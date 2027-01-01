@@ -74,12 +74,34 @@ unzip 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/*' License_Standard.
 Other kits work too: each folder in `kits/` is a kit, and its `.glb`, `.gltf` and `.png` files
 are listed.
 
+## Effects lab
+
+With the dev server running, <http://localhost:5173/effects.html> shows fire, smoke, explosions and
+burning trees, each made from three different sets of art to compare. Like the asset browser, it is a development
+tool, reads its art from `kits/`, and is not part of the production build.
+
+It uses the Particle Pack and Smoke Particles from the list above, and animated sheets that Unity
+[released under CC0](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks).
+To get those, from the root of this repository:
+
+```sh
+mkdir -p kits/unity-vfx
+for name in Explosion00 Explosion01 Explosion02 Flame02 Flame03 WispySmoke01 WispySmoke03; do
+  curl -L -o /tmp/$name.zip https://unity3d.com/files/labs/downloads/vfx/assets01/$name/$name-flipbooks.zip
+  unzip -j /tmp/$name.zip '*.tga' -d kits/unity-vfx
+done
+```
+
+`src/effects/effect-types.ts` describes the effects, and is the file to edit to tune them.
+
 ## How it fits together
 
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
+- `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
+  Only the effects lab uses them so far.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `tests/`: unit tests for everything that works without a GPU.
 
