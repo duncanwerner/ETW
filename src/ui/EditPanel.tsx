@@ -1,4 +1,5 @@
 import { Show } from 'solid-js'
+import { MAX_PATH_SLOPE } from '../editor/path-painter.ts'
 import type { ScatterSettings } from '../editor/scatterer.ts'
 import type { RampSize, Tool } from '../editor/terrain-editor.ts'
 import {
@@ -171,6 +172,7 @@ export function EditPanel(props: {
             />
             <output>{Math.round(props.brush.pathDensity * 100)}%</output>
           </label>
+          <p class="hint">Skips slopes over {MAX_PATH_SLOPE}°</p>
         </Show>
       </Show>
       <Show when={props.brush.tool === 'erase'}>

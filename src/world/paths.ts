@@ -23,7 +23,8 @@ export class PathMap extends GroundLayer {
   /**
    * Paves the ground within a radius of a line, all in meters, whether it was
    * denser or sparser before. A density of 0 removes paths. Repeating this
-   * changes nothing. Reports each square that changes, with its amount before.
+   * changes nothing. Reports each square that changes, with its amount before, and
+   * skips those whose center isn't allowed.
    */
   paint(
     from: { x: number; z: number },
@@ -31,6 +32,7 @@ export class PathMap extends GroundLayer {
     radius: number,
     density: number,
     onChange?: (index: number, before: number) => void,
+    isAllowed: (x: number, z: number) => boolean = () => true,
   ): void {
     const region = this.squaresIn(
       Math.min(from.x, to.x) - radius - SQUARE_SIZE,
@@ -57,6 +59,7 @@ export class PathMap extends GroundLayer {
         const least = Math.round(255 * density * covered)
         const after = Math.max(Math.min(before, most), least)
         if (after === before) continue
+        if (!isAllowed((column + 0.5) * SQUARE_SIZE, (row + 0.5) * SQUARE_SIZE)) continue
         this.amounts[index] = after
         hasChanged = true
         onChange?.(index, before)

@@ -125,7 +125,7 @@ export class TerrainEditor {
     this.histories.set(map.heightmap, this.history)
     this.sculptor = new Sculptor(map.heightmap, this.history)
     this.scatterer = new Scatterer(map, this.history)
-    this.pathPainter = new PathPainter(map.paths, this.history)
+    this.pathPainter = new PathPainter(map, this.history)
     this.stroke = undefined
     this.target = undefined
     this.cancelRamp()

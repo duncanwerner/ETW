@@ -143,7 +143,8 @@ Conventions and decisions:
   the frame rate makes no difference. `src/game/fires.ts` has the numbers to tune.
 - Paths are a layer with 1m squares that the terrain's shader paves, with stones it makes up. It stores
   how densely: where stones are missing, the ground shows. Paths are saved with the map. The
-  scatter tool leaves them free, but painting one doesn't remove trees.
+  scatter tool leaves them free, but painting one doesn't remove trees. The tool skips slopes
+  over 45°.
 - Burnt ground is another such layer, that the terrain's shader reads. It is a
   record of what happened, unlike the ground grid, and isn't saved with the map.
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
