@@ -8,11 +8,12 @@ import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
+import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
 import { FireRenderer } from './fire-renderer.ts'
-import { createGridTexture, updateGridTexture } from './grid-texture.ts'
+import { createGridTexture, createSmoothTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
 import { SelectionRing } from './selection-ring.ts'
@@ -61,6 +62,9 @@ export class GameView {
   private readonly onStats: GameViewEvents['onStats']
   private readonly onFrame: GameViewEvents['onFrame']
   private heightTexture: THREE.DataTexture | undefined
+  /** Burnt ground. It isn't part of the map, so each game starts without any. */
+  private scorch: ScorchMap | undefined
+  private scorchTexture: THREE.DataTexture | undefined
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
@@ -134,10 +138,14 @@ export class GameView {
     this.heightmap = heightmap
     this.hemisphere = hemisphere
     this.entities = entities
-    this.fires = new Fires(entities)
+    this.scorch = new ScorchMap(heightmap)
+    this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
+    this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.fireRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
-    this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
+    this.terrain = new Terrain(
+      heightmap, this.heightTexture, this.scorchTexture, this.editor.outline, this.groundOverlay,
+    )
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
     this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group)
@@ -194,6 +202,7 @@ export class GameView {
     }
     this.fireRenderer.setMap(undefined)
     this.heightTexture?.dispose()
+    this.scorchTexture?.dispose()
     this.entityRenderer = undefined
     this.entities = undefined
     this.fires = undefined
@@ -202,6 +211,8 @@ export class GameView {
     this.terrain = undefined
     this.sea = undefined
     this.heightTexture = undefined
+    this.scorch = undefined
+    this.scorchTexture = undefined
   }
 
   private frame = (): void => {
@@ -216,6 +227,9 @@ export class GameView {
     const gameSeconds = this.clock.advance(dt)
     this.fires?.update(gameSeconds)
     this.updateLight()
+    for (const region of this.scorch?.takeChanges() ?? []) {
+      updateGridTexture(this.scorchTexture!, region)
+    }
     this.updateEntities()
     this.fireRenderer.group.visible = this.clock.state !== 'stopped'
     this.fireRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)

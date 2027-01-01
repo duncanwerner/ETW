@@ -35,6 +35,11 @@ export function burnHeat(size: number, time: number): number {
   return Math.min(Math.max(Math.min(time, flamesEnd - time) / crossing, 0), 1)
 }
 
+/** How much a tree has burnt the ground under it, from 0 to 1, by the time its flames are out. */
+export function groundBurn(size: number, time: number): number {
+  return Math.min(Math.max(time / (size / SPREAD_SPEED + FLAMES_LAST.wood), 0), 1)
+}
+
 /** Picks points spread evenly over the surface of a model's triangles. */
 export function sampleSurface(
   positions: ArrayLike<number>,

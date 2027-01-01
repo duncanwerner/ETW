@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { Fires, igniteAlong, INTEGRITY_LEFT, SPREAD_DISTANCE } from '../src/game/fires.ts'
 import { burnStage } from '../src/world/burning.ts'
 import { EntityStore, STATUS } from '../src/world/entities.ts'
+import { ScorchMap } from '../src/world/scorch.ts'
 
 function createForest() {
   const entities = new EntityStore({ width: 64, depth: 64 })
@@ -13,8 +14,12 @@ function createForest() {
   return { entities, tree, rock, far, stage }
 }
 
+function startFires(entities: EntityStore, random: () => number, scorch = new ScorchMap({ width: 64, depth: 64 })) {
+  return new Fires({ entities, scorch }, random)
+}
+
 /** Burns without regard for earlier calls. Nothing spreads unless it is likely. */
-const updateFires = (entities: EntityStore, seconds: number) => new Fires(entities, () => 0.999).update(seconds)
+const updateFires = (entities: EntityStore, seconds: number) => startFires(entities, () => 0.999).update(seconds)
 
 const at = (x: number, z: number) => ({ x, z })
 
@@ -106,7 +111,7 @@ function shareSpread(distance: number, step: number, type = 'common tree'): numb
     entities.add({ type: 'common tree', x: 10, z: 10 })
     const other = entities.add({ type, x: 10 + distance, z: 10 })
     igniteAlong(entities, 1, at(10, 10), at(10, 10), random)
-    const fires = new Fires(entities, random)
+    const fires = startFires(entities, random)
     for (let time = 0; time < 40; time += step) fires.update(step)
     if (entities.get(other)!.burnTime > 0) spread++
   }
@@ -129,7 +134,7 @@ test('the frame rate does not change how likely fire is to spread', () => {
 
 test('burning wears down integrity, on top of other damage', () => {
   const { entities, tree, far } = createForest()
-  const fires = new Fires(entities, () => 0.999)
+  const fires = startFires(entities, () => 0.999)
   const isClose = (id: number, expected: number) => {
     const { integrity } = entities.get(id)!
     assert.ok(Math.abs(integrity - expected) < 0.001, `${integrity}`)
@@ -149,4 +154,20 @@ test('burning wears down integrity, on top of other damage', () => {
   for (let i = 0; i < 3000; i++) fires.update(1 / 60)
   isClose(tree, INTEGRITY_LEFT)
   isClose(far, INTEGRITY_LEFT * 0.5)
+})
+
+test('the ground under a burning tree gets darker, and stays that way', () => {
+  const { entities } = createForest()
+  const scorch = new ScorchMap({ width: 64, depth: 64 })
+  const fires = startFires(entities, () => 0.999, scorch)
+  igniteAlong(entities, 3, at(10, 10), at(10, 10))
+  fires.update(3)
+  const early = scorch.at(10, 10)
+  assert.ok(early > 0)
+  fires.update(60)
+  assert.ok(scorch.at(10, 10) > early * 1.5)
+  assert.equal(scorch.at(20, 10), 0)
+  scorch.takeChanges()
+  fires.update(60)
+  assert.deepEqual(scorch.takeChanges(), [])
 })

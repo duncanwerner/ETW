@@ -1,12 +1,16 @@
 import { SEA_LEVEL } from '../world/heightmap.ts'
+import { SCORCH_SIZE } from '../world/scorch.ts'
 
 /**
  * Declares groundSurface(), which decides what the ground is made of from its
- * elevation and slope. Needs the textures from groundTextures() as uniforms.
+ * elevation and slope, and where it is burnt. Needs the textures from groundTextures()
+ * and of a ScorchMap as uniforms.
  */
 export const GROUND_SURFACE_GLSL = /* glsl */ `
   uniform sampler2D groundNoise;
   uniform sampler2D groundBumps;
+  // How burnt the ground is, across the whole map.
+  uniform sampler2D scorch;
 
   struct GroundSurface {
     vec3 color;
@@ -158,6 +162,18 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
     float ripple = cos(dot(p.xz, wind) * 2.6 + patches * 14.0 + 9.0 * wander(p.xz / 11.0));
     float ripplesVisible = snow * medium.a * (1.0 - smoothstep(0.2, 0.7, metersPerPixel));
     bump.xz += wind * ripple * 0.11 * ripplesVisible;
+
+    float burnt = texture(scorch, p.xz / vec2(textureSize(scorch, 0)) / ${SCORCH_SIZE.toFixed(1)}).r;
+    if (burnt > 0.0) {
+      // Noise makes the edge ragged, and leaves a few spots that burned less.
+      float ragged = burnt + (wander(p.xz * 0.9) - 0.5) * 0.35 + (wander(p.xz * 2.7) - 0.5) * 0.25;
+      // Singed brown around the outside, then black.
+      float singed = smoothstep(0.05, 0.4, ragged) * smoothstep(0.0, 0.1, burnt);
+      float charred = smoothstep(0.35, 0.75, ragged);
+      color = mix(color, vec3(0.10, 0.065, 0.03) * mix(0.6, 1.4, small.r), singed * 0.75);
+      color = mix(color, vec3(0.016, 0.014, 0.013) * mix(0.5, 1.8, small.r), charred * 0.92);
+      shine *= 1.0 - charred;
+    }
     return GroundSurface(color, normalize(n + bump), shine);
   }
 `

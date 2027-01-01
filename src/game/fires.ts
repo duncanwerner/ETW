@@ -1,7 +1,8 @@
-import { burnDuration, burnHeat } from '../effects/burn.ts'
+import { burnDuration, burnHeat, groundBurn } from '../effects/burn.ts'
 import { isBurning } from '../world/burning.ts'
 import { STATUS, type EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
+import type { ScorchMap } from '../world/scorch.ts'
 
 /** Each fire burns at a random speed in this range, as a factor of the usual one. */
 const PACES = [0.6, 1.5] as const
@@ -22,6 +23,12 @@ export const SPREAD_RATE = 0.3
 export const SPREAD_DISTANCE = 7
 /** Beyond this many meters the chance is too small to matter. */
 const REACH = SPREAD_DISTANCE * 3
+/** Radius of the ground that a tree burns, as a share of its size. About as wide as its crown. */
+const SCORCH_RADIUS = 0.5
+/** How dark the ground under a tree gets, from 0 to 1. Leaves room for darker marks, as from explosions. */
+const SCORCH_AMOUNT = 0.55
+/** The ground darkens in this many steps, since each one has to be sent to the graphics card. */
+const SCORCH_STEPS = 16
 /** Seconds of game time between attempts to spread. Doesn't affect how likely it is. */
 const SPREAD_INTERVAL = 0.25
 
@@ -47,14 +54,19 @@ export function igniteAlong(
   }
 }
 
-/** Advances the fires on a map, and spreads them. */
+/** Advances the fires on a map, spreads them, and burns the ground under them. */
 export class Fires {
   private readonly entities: EntityStore
+  private readonly scorch: ScorchMap
   private readonly random: () => number
   private sinceSpread = 0
 
-  constructor(entities: EntityStore, random: () => number = Math.random) {
+  constructor(
+    { entities, scorch }: { entities: EntityStore; scorch: ScorchMap },
+    random: () => number = Math.random,
+  ) {
     this.entities = entities
+    this.scorch = scorch
     this.random = random
   }
 
@@ -71,17 +83,23 @@ export class Fires {
 
   private burn(seconds: number): void {
     const { entities } = this
-    const { status, integrity, burnTime, burnPace } = entities.fields
+    const { x, z, scale, status, integrity, burnTime, burnPace } = entities.fields
     for (let slot = 0; slot < entities.count; slot++) {
       if (!isBurning(entities, slot)) continue
       const id = entities.idAt(slot)
-      const duration = burnDuration(sizeOf(entities, slot))
+      const size = sizeOf(entities, slot)
+      const duration = burnDuration(size)
       const before = burnTime[slot]
       const time = before + seconds * burnPace[slot]
       // A factor, so that it adds to any other damage and never goes below 0.
       const loss = integrityAfter(Math.min(time / duration, 1)) / integrityAfter(before / duration)
       entities.set(id, 'integrity', integrity[slot] * loss)
       entities.set(id, 'burnTime', Math.min(time, duration))
+      const scorched = Math.floor(groundBurn(size, time) * SCORCH_STEPS)
+      if (scorched > Math.floor(groundBurn(size, before) * SCORCH_STEPS)) {
+        const radius = size * scale[slot] * SCORCH_RADIUS
+        this.scorch.burn(x[slot], z[slot], radius, (SCORCH_AMOUNT * scorched) / SCORCH_STEPS)
+      }
       if (time < duration) continue
       entities.set(id, 'status', status[slot] & ~STATUS.burning)
       entities.set(id, 'combustible', 0)

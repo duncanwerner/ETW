@@ -33,6 +33,7 @@ export class Terrain {
   constructor(
     heightmap: Heightmap,
     heightTexture: THREE.DataTexture,
+    scorchTexture: THREE.DataTexture,
     brushOutline: BrushOutline,
     groundOverlay: GroundOverlay,
   ) {
@@ -53,7 +54,7 @@ export class Terrain {
 
     this.mesh = new THREE.Mesh(
       geometry,
-      createTerrainMaterial(heightTexture, this.contours, brushOutline, groundOverlay),
+      createTerrainMaterial(heightTexture, scorchTexture, this.contours, brushOutline, groundOverlay),
     )
     // Culling happens per chunk in update().
     this.mesh.frustumCulled = false
@@ -138,6 +139,7 @@ function createChunkGeometry(): THREE.InstancedBufferGeometry {
 /** A standard lit material with displacement and generated ground detail. */
 function createTerrainMaterial(
   heightTexture: THREE.DataTexture,
+  scorchTexture: THREE.DataTexture,
   showContours: THREE.IUniform<boolean>,
   brushOutline: BrushOutline,
   groundOverlay: GroundOverlay,
@@ -146,6 +148,7 @@ function createTerrainMaterial(
   const { noise, bumps } = groundTextures()
   material.onBeforeCompile = (shader) => {
     shader.uniforms.heightTexture = { value: heightTexture }
+    shader.uniforms.scorch = { value: scorchTexture }
     shader.uniforms.showContours = showContours
     shader.uniforms.groundNoise = { value: noise }
     shader.uniforms.groundBumps = { value: bumps }

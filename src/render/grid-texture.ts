@@ -27,6 +27,19 @@ export function createGridTexture(
   return texture
 }
 
+/** Wraps a grid of values from 0 to 255, for reading as 0 to 1 and smoothly in between. */
+export function createSmoothTexture(
+  data: Uint8Array<ArrayBuffer>,
+  width: number,
+  height: number,
+): THREE.DataTexture {
+  const texture = new THREE.DataTexture(data, width, height, THREE.RedFormat, THREE.UnsignedByteType)
+  texture.minFilter = texture.magFilter = THREE.LinearFilter
+  texture.unpackAlignment = 1
+  texture.needsUpdate = true
+  return texture
+}
+
 /** Schedules an upload of just one region of a grid texture. */
 export function updateGridTexture(texture: THREE.DataTexture, region: Region): void {
   // three.js counts update ranges as if every texel had 4 components, and

@@ -134,6 +134,8 @@ Conventions and decisions:
   combustible. Putting a fire out early would only clear the flag, so that it can burn again.
 - Fire spreads at a rate per second of game time that falls off with distance along a bell curve, so
   the frame rate makes no difference. `src/game/fires.ts` has the numbers to tune.
+- Burnt ground is a layer of its own, with 1m squares, that the terrain's shader reads. It is a
+  record of what happened, unlike the ground grid, and isn't saved with the map.
 - `fire-renderer.ts` draws trees that are partly burned, one by one. `entity-renderer.ts` draws all
   others in batches, including charred ones.
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
