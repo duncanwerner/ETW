@@ -129,9 +129,9 @@ Conventions and decisions:
   Sprite sheets differ in whether their colors are already multiplied by their opacity, which
   `src/effects/sheets.ts` records for each.
 - An entity's status is a set of flags for what is happening to it, such as burning. Its burn time
-  says how far the fire got, and everything about its looks follows from that. Burning out clears
-  the flag and makes the entity no longer combustible. Putting a fire out early would only clear
-  the flag, so that it can burn again.
+  says how far the fire got, and everything about its looks follows from that. Integrity falls
+  as it burns, to a tenth of what it was. Burning out clears the flag and makes the entity no longer
+  combustible. Putting a fire out early would only clear the flag, so that it can burn again.
 - Fire spreads at a rate per second of game time that falls off with distance along a bell curve, so
   the frame rate makes no difference. `src/game/fires.ts` has the numbers to tune.
 - `fire-renderer.ts` draws trees that are partly burned, one by one. `entity-renderer.ts` draws all

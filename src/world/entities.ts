@@ -40,6 +40,12 @@ export type NewEntity = { type: string; x: number; z: number } & Partial<Entity>
 /** Fields that decide which cells an entity covers, and so can't change. */
 type PlacementField = 'x' | 'z' | 'scale'
 
+/**
+ * Fields that don't decide how the map is drawn. Some change every frame during
+ * a fire, which would be slow if each change redrew the area.
+ */
+const UNDRAWN_FIELDS: readonly EntityField[] = ['strength', 'integrity', 'burnTime', 'burnPace']
+
 /** Entities as they are written to storage. Entity ids are not kept. */
 export interface SavedEntities {
   types: string[]
@@ -166,12 +172,8 @@ export class EntityStore {
     const slot = this.slots.get(id)
     if (slot === undefined) return
     this.fields[field][slot] = value
-    if (field === 'burnTime') {
-      // Changes every frame during a fire, and whatever draws fires reads it then.
-      this.revision++
-      return
-    }
-    this.markChanged(this.fields.x[slot], this.fields.z[slot], 0)
+    if (UNDRAWN_FIELDS.includes(field)) this.revision++
+    else this.markChanged(this.fields.x[slot], this.fields.z[slot], 0)
   }
 
   /** The id of an entity with this type and position, such as the same one in a copy of a map. */

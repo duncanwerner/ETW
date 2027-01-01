@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Fires, igniteAlong, SPREAD_DISTANCE } from '../src/game/fires.ts'
+import { Fires, igniteAlong, INTEGRITY_LEFT, SPREAD_DISTANCE } from '../src/game/fires.ts'
 import { burnStage } from '../src/world/burning.ts'
 import { EntityStore, STATUS } from '../src/world/entities.ts'
 
@@ -125,4 +125,28 @@ test('fire spreads to what is near, less often with distance, and never far', ()
 test('the frame rate does not change how likely fire is to spread', () => {
   const shares = [1 / 60, 1 / 10, 0.5].map((step) => shareSpread(SPREAD_DISTANCE, step))
   assert.ok(Math.max(...shares) - Math.min(...shares) < 0.06, `${shares}`)
+})
+
+test('burning wears down integrity, on top of other damage', () => {
+  const { entities, tree, far } = createForest()
+  const fires = new Fires(entities, () => 0.999)
+  const isClose = (id: number, expected: number) => {
+    const { integrity } = entities.get(id)!
+    assert.ok(Math.abs(integrity - expected) < 0.001, `${integrity}`)
+  }
+  entities.set(far, 'integrity', 0.5)
+  igniteAlong(entities, 3, at(10, 10), at(10, 10))
+  igniteAlong(entities, 3, at(50, 50), at(50, 50))
+  for (let i = 0; i < 300; i++) fires.update(1 / 60)
+  const partly = entities.get(tree)!.integrity
+  assert.ok(partly < 0.95 && partly > 0.3, `${partly}`)
+
+  // Put out early, it keeps what is left.
+  entities.set(tree, 'status', 0)
+  fires.update(5)
+  isClose(tree, partly)
+  igniteAlong(entities, 3, at(10, 10), at(10, 10))
+  for (let i = 0; i < 3000; i++) fires.update(1 / 60)
+  isClose(tree, INTEGRITY_LEFT)
+  isClose(far, INTEGRITY_LEFT * 0.5)
 })

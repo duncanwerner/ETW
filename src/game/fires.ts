@@ -6,6 +6,9 @@ import { entityType } from '../world/entity-types.ts'
 /** Each fire burns at a random speed in this range, as a factor of the usual one. */
 const PACES = [0.6, 1.5] as const
 
+/** The share of its integrity that something keeps when it burns out. */
+export const INTEGRITY_LEFT = 0.1
+
 /**
  * How often a tree in full flames would set fire to something right next to it,
  * in times per second. Raise it for fires that spread more.
@@ -68,12 +71,16 @@ export class Fires {
 
   private burn(seconds: number): void {
     const { entities } = this
-    const { status, burnTime, burnPace } = entities.fields
+    const { status, integrity, burnTime, burnPace } = entities.fields
     for (let slot = 0; slot < entities.count; slot++) {
       if (!isBurning(entities, slot)) continue
       const id = entities.idAt(slot)
       const duration = burnDuration(sizeOf(entities, slot))
-      const time = burnTime[slot] + seconds * burnPace[slot]
+      const before = burnTime[slot]
+      const time = before + seconds * burnPace[slot]
+      // A factor, so that it adds to any other damage and never goes below 0.
+      const loss = integrityAfter(Math.min(time / duration, 1)) / integrityAfter(before / duration)
+      entities.set(id, 'integrity', integrity[slot] * loss)
       entities.set(id, 'burnTime', Math.min(time, duration))
       if (time < duration) continue
       entities.set(id, 'status', status[slot] & ~STATUS.burning)
@@ -121,6 +128,11 @@ export class Fires {
       }
     }
   }
+}
+
+/** The share of integrity left after part of a burn, from 0 to 1. Falls evenly. */
+function integrityAfter(burned: number): number {
+  return 1 - (1 - INTEGRITY_LEFT) * burned
 }
 
 function canIgnite(entities: EntityStore, slot: number): boolean {
