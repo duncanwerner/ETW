@@ -1,0 +1,222 @@
+import * as THREE from 'three'
+import type { CameraState } from '../settings.ts'
+import { SEA_LEVEL, type Heightmap } from '../world/heightmap.ts'
+
+const FOV = 50
+const MIN_DISTANCE = 15
+const START_DISTANCE = 250
+// More than half the field of view, so the horizon never enters the frame and
+// every point on screen maps to a point on the ground.
+const MIN_PITCH = THREE.MathUtils.degToRad(30)
+const MAX_PITCH = THREE.MathUtils.degToRad(89)
+const GROUND_CLEARANCE = 3
+
+const KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
+  'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+])
+
+/**
+ * Orbits a target point on the ground.
+ * Left or middle drag and WASD/arrows pan, right drag and Q/E rotate, and the
+ * wheel zooms toward the cursor.
+ */
+export class RtsCamera {
+  readonly camera = new THREE.PerspectiveCamera(FOV)
+  /** Turn off to leave the left button to an editing tool. */
+  leftButtonPans = true
+  /** Turn off to hold the camera steady while the ground beneath it changes. */
+  followsGround = true
+  private readonly element: HTMLElement
+  private readonly events = new AbortController()
+  private readonly target = new THREE.Vector3()
+  private distance = START_DISTANCE
+  private yaw = 0
+  private pitch = THREE.MathUtils.degToRad(50)
+  private heightmap: Heightmap | undefined
+  private readonly keys = new Set<string>()
+  private drag: { pointerId: number; mode: 'pan' | 'rotate'; anchor: THREE.Vector3 } | undefined
+  private readonly raycaster = new THREE.Raycaster()
+
+  constructor(element: HTMLElement) {
+    this.element = element
+    const { signal } = this.events
+    element.addEventListener('pointerdown', this.onPointerDown, { signal })
+    element.addEventListener('pointermove', this.onPointerMove, { signal })
+    element.addEventListener('pointerup', this.onPointerEnd, { signal })
+    element.addEventListener('pointercancel', this.onPointerEnd, { signal })
+    element.addEventListener('wheel', this.onWheel, { signal, passive: false })
+    element.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
+    window.addEventListener('keydown', this.onKeyDown, { signal })
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal })
+    window.addEventListener('blur', () => this.keys.clear(), { signal })
+  }
+
+  get state(): CameraState {
+    const { target, distance, yaw, pitch } = this
+    return { x: target.x, z: target.z, distance, yaw, pitch }
+  }
+
+  /** Switches to a new map, at the given position or else its center. */
+  setMap(heightmap: Heightmap, state?: CameraState): void {
+    this.heightmap = heightmap
+    this.target.x = THREE.MathUtils.clamp(state?.x ?? heightmap.width / 2, 0, heightmap.width)
+    this.target.z = THREE.MathUtils.clamp(state?.z ?? heightmap.depth / 2, 0, heightmap.depth)
+    this.target.y = surfaceAt(heightmap, this.target.x, this.target.z)
+    // The upper limit depends on the aspect ratio, so setAspect() applies it.
+    this.distance = Math.max(state?.distance ?? START_DISTANCE, MIN_DISTANCE)
+    if (state) {
+      this.yaw = state.yaw
+      this.pitch = THREE.MathUtils.clamp(state.pitch, MIN_PITCH, MAX_PITCH)
+    }
+    this.apply()
+  }
+
+  setAspect(aspect: number): void {
+    this.camera.aspect = aspect
+    this.distance = Math.min(this.distance, this.maxDistance())
+    this.clampTarget()
+    this.apply()
+  }
+
+  update(dt: number): void {
+    if (!this.heightmap) return
+    const pressed = (...codes: string[]) => (codes.some((code) => this.keys.has(code)) ? 1 : 0)
+    const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
+    const back = pressed('KeyS', 'ArrowDown') - pressed('KeyW', 'ArrowUp')
+    if (right || back) {
+      const step = (this.distance * dt) / Math.hypot(right, back)
+      const sin = Math.sin(this.yaw)
+      const cos = Math.cos(this.yaw)
+      this.target.x += (right * cos + back * sin) * step
+      this.target.z += (back * cos - right * sin) * step
+      this.clampTarget()
+    }
+    this.yaw += (pressed('KeyQ') - pressed('KeyE')) * dt * 1.5
+
+    if (this.followsGround) {
+      // Gradually, so that panning over hills doesn't jolt.
+      const surface = surfaceAt(this.heightmap, this.target.x, this.target.z)
+      this.target.y += (surface - this.target.y) * (1 - Math.exp(-6 * dt))
+    }
+    this.apply()
+  }
+
+  dispose(): void {
+    this.events.abort()
+  }
+
+  /** Far enough out to fit the whole map at any rotation. */
+  private maxDistance(): number {
+    if (!this.heightmap) return START_DISTANCE
+    const radius = Math.hypot(this.heightmap.width, this.heightmap.depth) / 2
+    const halfFov = THREE.MathUtils.degToRad(FOV / 2)
+    const tan = Math.tan(halfFov) * Math.min(1, this.camera.aspect)
+    return radius / Math.sin(Math.atan(tan))
+  }
+
+  /**
+   * Keeps the target on the map. Over the outer half of the zoom range it is
+   * also drawn toward the center, so the whole map is framed when zoomed out.
+   */
+  private clampTarget(): void {
+    if (!this.heightmap) return
+    const freedom = Math.min(1, 2 * (1 - this.distance / this.maxDistance()))
+    const x = this.heightmap.width / 2
+    const z = this.heightmap.depth / 2
+    this.target.x = THREE.MathUtils.clamp(this.target.x, x - x * freedom, x + x * freedom)
+    this.target.z = THREE.MathUtils.clamp(this.target.z, z - z * freedom, z + z * freedom)
+  }
+
+  /** Positions the camera from the current target, distance and angles. */
+  private apply(): void {
+    const { camera, target, distance, heightmap } = this
+    const horizontal = Math.cos(this.pitch) * distance
+    camera.position.set(
+      target.x + Math.sin(this.yaw) * horizontal,
+      target.y + Math.sin(this.pitch) * distance,
+      target.z + Math.cos(this.yaw) * horizontal,
+    )
+    if (heightmap) {
+      const floor = surfaceAt(heightmap, camera.position.x, camera.position.z) + GROUND_CLEARANCE
+      camera.position.y = Math.max(camera.position.y, floor)
+      camera.near = distance * 0.02
+      camera.far = distance + 2 * Math.hypot(heightmap.width, heightmap.depth)
+    }
+    camera.lookAt(target)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+  }
+
+  /** Where the cursor points on a horizontal plane at the given height. */
+  private pointOnPlane(event: MouseEvent, y: number): THREE.Vector3 | null {
+    const rect = this.element.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((event.clientY - rect.top) / rect.height) * 2,
+    )
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y)
+    return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3())
+  }
+
+  /** Shifts the target so the cursor points at `anchor` again. */
+  private moveUnderCursor(event: MouseEvent, anchor: THREE.Vector3): void {
+    const point = this.pointOnPlane(event, anchor.y)
+    if (!point) return
+    this.target.x += anchor.x - point.x
+    this.target.z += anchor.z - point.z
+    this.clampTarget()
+    this.apply()
+  }
+
+  private onPointerDown = (event: PointerEvent): void => {
+    if (this.drag || (event.button === 0 && !this.leftButtonPans)) return
+    const anchor = this.pointOnPlane(event, this.target.y)
+    if (!anchor) return
+    event.preventDefault() // Stops middle-click autoscroll.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    this.drag = { pointerId: event.pointerId, mode: event.button === 2 ? 'rotate' : 'pan', anchor }
+    this.element.setPointerCapture(event.pointerId)
+  }
+
+  private onPointerMove = (event: PointerEvent): void => {
+    if (this.drag?.pointerId !== event.pointerId) return
+    if (this.drag.mode === 'pan') {
+      this.moveUnderCursor(event, this.drag.anchor)
+    } else {
+      this.yaw -= event.movementX * 0.005
+      this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.005, MIN_PITCH, MAX_PITCH)
+      this.apply()
+    }
+  }
+
+  private onPointerEnd = (event: PointerEvent): void => {
+    if (this.drag?.pointerId === event.pointerId) this.drag = undefined
+  }
+
+  private onWheel = (event: WheelEvent): void => {
+    event.preventDefault()
+    const anchor = this.pointOnPlane(event, this.target.y)
+    // Some browsers report whole lines (about 33px) instead of pixels.
+    const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY
+    const distance = this.distance * Math.exp(pixels * 0.0015)
+    this.distance = THREE.MathUtils.clamp(distance, MIN_DISTANCE, this.maxDistance())
+    this.apply()
+    if (anchor) this.moveUnderCursor(event, anchor)
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    // Arrow keys adjust a focused slider.
+    if (event.target instanceof HTMLInputElement && event.code.startsWith('Arrow')) return
+    if (!KEYS.has(event.code)) return
+    event.preventDefault()
+    this.keys.add(event.code)
+  }
+}
+
+/** Height of whatever is visible from above: ground or sea. */
+function surfaceAt(heightmap: Heightmap, x: number, z: number): number {
+  return Math.max(heightmap.heightAt(x, z), SEA_LEVEL)
+}

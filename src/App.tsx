@@ -1,0 +1,252 @@
+import { createSignal, onSettled, Show } from 'solid-js'
+import type { RampSize } from './editor/terrain-editor.ts'
+import { GameView, type RenderStats } from './render/game-view.ts'
+import {
+  loadSettings,
+  MAX_RADIUS,
+  MIN_RADIUS,
+  saveSettings,
+  type BrushSettings,
+  type CameraState,
+  type OverlaySettings,
+} from './settings.ts'
+import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
+import { NewMapButton } from './ui/NewMapButton.tsx'
+import { OverlayPanel } from './ui/OverlayPanel.tsx'
+import { StatsOverlay } from './ui/StatsOverlay.tsx'
+import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
+import { generateMap, MAP_SHAPES, type MapShape } from './world/maps.ts'
+import { OpenMap } from './world/open-map.ts'
+
+const SAVE_INTERVAL_MS = 1000
+
+function App() {
+  let canvas!: HTMLCanvasElement
+  let fileInput!: HTMLInputElement
+  let view: GameView | undefined
+  let current: OpenMap | undefined
+  let saveFailed = false
+  const [stats, setStats] = createSignal<RenderStats>()
+  const [map, setMap] = createSignal<OpenMap>()
+  const [ramp, setRamp] = createSignal<RampSize>()
+  const [error, setError] = createSignal<string>()
+  const [history, setHistory] = createSignal({ canUndo: false, canRedo: false })
+
+  const settings = loadSettings({
+    showContours: true,
+    brush: { tool: null, radius: 25, strength: 0.25 },
+    overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
+  })
+  const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
+  const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
+
+  const save = async () => {
+    if (!view || !current) return
+    saveSettings({ ...settings, camera: view.cameraState })
+    await current.save()
+  }
+
+  const autosave = () => {
+    save().then(
+      () => {
+        if (saveFailed) setError(undefined)
+        saveFailed = false
+      },
+      (reason) => {
+        saveFailed = true
+        setError(`Map not saved: ${reason}`)
+      },
+    )
+  }
+
+  const showHistory = () => {
+    if (view) setHistory({ canUndo: view.editor.canUndo, canRedo: view.editor.canRedo })
+  }
+
+  const show = (next: OpenMap, camera?: CameraState) => {
+    current = next
+    setMap(next)
+    view?.setMap(next.heightmap, camera)
+    showHistory()
+    setError(undefined)
+    autosave()
+  }
+
+  const loadMap = async () => {
+    try {
+      const saved = await OpenMap.load()
+      // Skip if the page closed, or another map was opened in the meantime.
+      if (!view || current) return
+      if (saved) show(saved, settings.camera)
+      else show(new OpenMap(generateMap(MAP_SHAPES[0], 1)))
+    } catch (reason) {
+      setError(`Could not open the saved map: ${reason}`)
+    }
+  }
+
+  const createMap = (shape: MapShape, seed: number) => show(new OpenMap(generateMap(shape, seed)))
+
+  const exportMap = async () => {
+    if (!current) return
+    try {
+      const url = URL.createObjectURL(await encodeMapFile(current))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `map-${timestamp()}.tdmap`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (reason) {
+      setError(`Could not export: ${reason}`)
+    }
+  }
+
+  const importMap = async (file: File) => {
+    try {
+      const imported = new OpenMap(await decodeMapFile(file))
+      const question = `Replace the current map with ${file.name}? Export it first if you want to keep it.`
+      if (!window.confirm(question)) return
+      // Keep the view when swapping between versions of the same map.
+      const { width, depth } = imported.heightmap
+      const sameSize = current?.heightmap.width === width && current.heightmap.depth === depth
+      show(imported, sameSize ? view?.cameraState : undefined)
+    } catch (reason) {
+      setError(`Could not import ${file.name}: ${reason}`)
+    }
+  }
+
+  const updateBrush = (change: Partial<BrushSettings>) => {
+    settings.brush = { ...settings.brush, ...change }
+    setBrush(settings.brush)
+    const { tool, radius, strength } = settings.brush
+    view?.setTool(tool ? { tool, radius, strength } : undefined)
+  }
+
+  const updateOverlay = (change: Partial<OverlaySettings>) => {
+    settings.overlay = { ...settings.overlay, ...change }
+    setOverlay(settings.overlay)
+    view?.setOverlay(settings.overlay)
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.altKey) return
+    const key = event.key.toLowerCase()
+    if (event.ctrlKey || event.metaKey) {
+      if (key === 'z' && !event.shiftKey) view?.editor.undo()
+      else if (key === 'y' || key === 'z') view?.editor.redo()
+      else return
+      event.preventDefault()
+      return
+    }
+    const { radius } = settings.brush
+    const tool = TOOLS[Number(key) - 1]
+    if (tool) updateBrush({ tool: tool.id })
+    else if (key === 'escape') {
+      if (!view?.editor.cancelRamp()) updateBrush({ tool: null })
+    } else if (key === '[') {
+      updateBrush({ radius: Math.max(Math.floor(radius / 1.15), MIN_RADIUS) })
+    } else if (key === ']') {
+      updateBrush({ radius: Math.min(Math.ceil(radius * 1.15), MAX_RADIUS) })
+    }
+  }
+
+  onSettled(() => {
+    view = new GameView(canvas, {
+      onStats: setStats,
+      onRamp: setRamp,
+      onEdit: () => {
+        showHistory()
+        autosave()
+      },
+    })
+    updateBrush({})
+    updateOverlay({})
+    view.setContours(settings.showContours)
+    void loadMap()
+
+    // Saving copies the whole map, so leave it until a stroke is finished.
+    const timer = setInterval(() => {
+      if (!view?.editor.isEditing) autosave()
+    }, SAVE_INTERVAL_MS)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pagehide', autosave)
+    return () => {
+      autosave()
+      clearInterval(timer)
+      window.removeEventListener('pagehide', autosave)
+      window.removeEventListener('keydown', onKeyDown)
+      view?.dispose()
+      view = undefined
+    }
+  })
+
+  const toggleContours = (show: boolean) => {
+    settings.showContours = show
+    view?.setContours(show)
+  }
+
+  return (
+    <>
+      <canvas ref={(el) => (canvas = el)} class="game" />
+      <div class="panel">
+        <Show when={map()}>
+          {(shown) => (
+            <div class="map-info">
+              {shown().heightmap.width}m x {shown().heightmap.depth}m
+              {shown().seed === undefined ? '' : `, seed ${shown().seed}`}
+            </div>
+          )}
+        </Show>
+        <div class="buttons">
+          <NewMapButton seed={map()?.seed} onCreate={createMap} />
+          <button type="button" onClick={() => void exportMap()}>
+            Export
+          </button>
+          <button type="button" onClick={() => fileInput.click()}>
+            Import
+          </button>
+        </div>
+        <input
+          ref={(el) => (fileInput = el)}
+          type="file"
+          accept=".tdmap"
+          hidden
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0]
+            e.currentTarget.value = '' // Lets the same file be chosen again.
+            if (file) void importMap(file)
+          }}
+        />
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={settings.showContours}
+            onChange={(e) => toggleContours(e.currentTarget.checked)}
+          />
+          Contours (5m / 25m)
+        </label>
+        <OverlayPanel overlay={overlay()} onChange={updateOverlay} />
+        <EditPanel
+          brush={brush()}
+          ramp={ramp()}
+          canUndo={history().canUndo}
+          canRedo={history().canRedo}
+          onBrush={updateBrush}
+          onUndo={() => view?.editor.undo()}
+          onRedo={() => view?.editor.redo()}
+        />
+        <Show when={error()}>{(message) => <p class="error">{message()}</p>}</Show>
+        <Show when={stats()}>{(latest) => <StatsOverlay stats={latest()} />}</Show>
+      </div>
+    </>
+  )
+}
+
+/** Local date and time for file names, such as 2027-01-31-1405. */
+function timestamp(): string {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const date = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join('-')
+  return `${date}-${pad(now.getHours())}${pad(now.getMinutes())}`
+}
+
+export default App

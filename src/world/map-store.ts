@@ -1,0 +1,90 @@
+import { Heightmap } from './heightmap.ts'
+
+/** A map with the details that belong to it. */
+export interface GameMap {
+  heightmap: Heightmap
+  /** The seed of the original terrain, before any edits. Unknown for older maps. */
+  seed?: number
+}
+
+/**
+ * A complete map as stored in IndexedDB. Self-contained, so changing the map
+ * shapes or the generator never affects terrain that is already saved.
+ */
+export interface SavedMap {
+  /** Bump when the layout or the height encoding changes. */
+  format: 1
+  chunksX: number
+  chunksZ: number
+  /** One byte per chunk, row by row: 1 where the chunk exists. */
+  present: Uint8Array<ArrayBuffer>
+  raw: Uint16Array<ArrayBuffer>
+  seed?: number
+}
+
+const DATABASE = 'tower-defense'
+const STORE = 'maps'
+const CURRENT = 'current'
+
+export function toSavedMap({ heightmap, seed }: GameMap): SavedMap {
+  const { chunksX, chunksZ, raw } = heightmap
+  const present = new Uint8Array(chunksX * chunksZ)
+  for (let i = 0; i < present.length; i++) {
+    present[i] = heightmap.hasChunk(i % chunksX, Math.floor(i / chunksX)) ? 1 : 0
+  }
+  return { format: 1, chunksX, chunksZ, present, raw, seed }
+}
+
+export function fromSavedMap(saved: SavedMap): GameMap {
+  if (saved.format !== 1) throw new Error(`Unsupported saved map format: ${saved.format}`)
+  const { chunksX, chunksZ, present, raw, seed } = saved
+  const heightmap = new Heightmap(chunksX, chunksZ, (cx, cz) => present[cz * chunksX + cx] === 1)
+  heightmap.load(raw)
+  return { heightmap, seed }
+}
+
+/** Reads the current map, or undefined if none was ever saved. */
+export async function readCurrentMap(): Promise<GameMap | undefined> {
+  const saved = await read(CURRENT)
+  return saved && fromSavedMap(saved)
+}
+
+export async function writeCurrentMap(map: GameMap): Promise<void> {
+  const database = await openDatabase()
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(STORE, 'readwrite')
+    const store = transaction.objectStore(STORE)
+    // Removes maps left by earlier versions, which kept one per shape. If the
+    // write fails, this is rolled back with it.
+    store.clear()
+    store.put(toSavedMap(map), CURRENT)
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(transaction.error)
+    transaction.commit() // Improves the odds of finishing if the page is closing.
+  })
+}
+
+async function read(key: string): Promise<SavedMap | undefined> {
+  const database = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(STORE).objectStore(STORE).get(key)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+let connection: Promise<IDBDatabase> | undefined
+
+function openDatabase(): Promise<IDBDatabase> {
+  connection ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => {
+      connection = undefined // Allow a retry.
+      reject(request.error)
+    }
+  })
+  return connection
+}

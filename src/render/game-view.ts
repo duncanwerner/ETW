@@ -1,0 +1,173 @@
+import * as THREE from 'three'
+import type { CameraState, OverlaySettings } from '../settings.ts'
+import { GroundGrid } from '../world/ground-grid.ts'
+import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
+import type { Heightmap } from '../world/heightmap.ts'
+import { createGridTexture, updateGridTexture } from './grid-texture.ts'
+import { GroundOverlay } from './ground-overlay.ts'
+import { RtsCamera } from './rts-camera.ts'
+import { Sea } from './sea.ts'
+import { Terrain } from './terrain.ts'
+
+export interface GameViewEvents {
+  onStats: (stats: RenderStats) => void
+  /** The terrain was edited, or its undo history changed. */
+  onEdit: () => void
+  /** The size of the ramp being dragged, or undefined when there is none. */
+  onRamp: (size: RampSize | undefined) => void
+}
+
+export interface RenderStats {
+  fps: number
+  /** Main-thread time spent per frame. Excludes time on the GPU. */
+  cpuMs: number
+  drawCalls: number
+  triangles: number
+  visibleChunks: number
+  totalChunks: number
+}
+
+const STATS_INTERVAL_MS = 500
+
+/** Owns the three.js scene and frame loop for one canvas. */
+export class GameView {
+  readonly editor: TerrainEditor
+  private readonly renderer: THREE.WebGLRenderer
+  private readonly scene = new THREE.Scene()
+  private readonly rtsCamera: RtsCamera
+  private readonly resizeObserver: ResizeObserver
+  private readonly onStats: (stats: RenderStats) => void
+  private heightTexture: THREE.DataTexture | undefined
+  private ground: GroundGrid | undefined
+  private readonly groundOverlay = new GroundOverlay()
+  private terrain: Terrain | undefined
+  private sea: Sea | undefined
+  private showContours = false
+  private lastFrame = performance.now()
+  private statsStart = this.lastFrame
+  private frames = 0
+  private cpuTotal = 0
+
+  constructor(canvas: HTMLCanvasElement, events: GameViewEvents) {
+    this.onStats = events.onStats
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.scene.background = new THREE.Color(0x10151c)
+
+    const sun = new THREE.DirectionalLight(0xfff1dc, 3)
+    sun.position.set(-1, 1.1, -0.6)
+    this.scene.add(sun, new THREE.HemisphereLight(0xbfd8ff, 0x4a4030, 1.5))
+
+    this.rtsCamera = new RtsCamera(canvas)
+    this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
+      onChange: (region) => {
+        if (this.heightTexture) updateGridTexture(this.heightTexture, region)
+        if (this.ground) this.groundOverlay.update(this.ground.update(region))
+      },
+      onEdit: events.onEdit,
+      onRamp: events.onRamp,
+    })
+    this.resizeObserver = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = canvas
+      if (!clientWidth || !clientHeight) return
+      this.renderer.setSize(clientWidth, clientHeight, false)
+      this.rtsCamera.setAspect(clientWidth / clientHeight)
+    })
+    this.resizeObserver.observe(canvas)
+    this.renderer.setAnimationLoop(this.frame)
+  }
+
+  get cameraState(): CameraState {
+    return this.rtsCamera.state
+  }
+
+  /** Shows a map, from the given camera position or else its center. */
+  setMap(heightmap: Heightmap, camera?: CameraState): void {
+    this.removeMap()
+    const { raw, stride, rows } = heightmap
+    this.heightTexture = createGridTexture(raw, stride, rows)
+    this.ground = new GroundGrid(heightmap)
+    this.groundOverlay.setGrid(this.ground)
+    this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
+    this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
+    this.terrain.showContours = this.showContours
+    this.scene.add(this.terrain.mesh, this.sea.mesh)
+    this.rtsCamera.setMap(heightmap, camera)
+    this.editor.setMap(heightmap)
+  }
+
+  /** Gives the left button a tool. Without one, it pans the camera. */
+  setTool(settings: ToolSettings | undefined): void {
+    this.editor.settings = settings
+    this.rtsCamera.leftButtonPans = settings === undefined
+  }
+
+  setOverlay(settings: OverlaySettings): void {
+    this.groundOverlay.configure(settings)
+  }
+
+  setContours(show: boolean): void {
+    this.showContours = show
+    if (this.terrain) this.terrain.showContours = show
+  }
+
+  dispose(): void {
+    this.renderer.setAnimationLoop(null)
+    this.resizeObserver.disconnect()
+    this.rtsCamera.dispose()
+    this.editor.dispose()
+    this.removeMap()
+    this.groundOverlay.dispose()
+    this.renderer.dispose()
+  }
+
+  private removeMap(): void {
+    for (const part of [this.terrain, this.sea]) {
+      if (!part) continue
+      this.scene.remove(part.mesh)
+      part.dispose()
+    }
+    this.heightTexture?.dispose()
+    this.terrain = undefined
+    this.sea = undefined
+    this.heightTexture = undefined
+  }
+
+  private frame = (): void => {
+    const start = performance.now()
+    // Cap the step so the camera doesn't leap after a stall or a hidden tab.
+    const dt = Math.min((start - this.lastFrame) / 1000, 0.1)
+    this.lastFrame = start
+
+    this.rtsCamera.followsGround = !this.editor.isEditing
+    this.rtsCamera.update(dt)
+    this.editor.update(dt)
+    this.terrain?.update(this.rtsCamera.camera)
+    this.sea?.update(dt)
+    this.renderer.render(this.scene, this.rtsCamera.camera)
+
+    const end = performance.now()
+    this.frames++
+    this.cpuTotal += end - start
+    if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
+  }
+
+  private reportStats(now: number): void {
+    const { calls, triangles } = this.renderer.info.render
+    this.onStats({
+      fps: (this.frames * 1000) / (now - this.statsStart),
+      cpuMs: this.cpuTotal / this.frames,
+      drawCalls: calls,
+      triangles,
+      visibleChunks: this.terrain?.visibleChunks ?? 0,
+      totalChunks: this.terrain?.chunkCount ?? 0,
+    })
+    this.statsStart = now
+    this.frames = 0
+    this.cpuTotal = 0
+  }
+}

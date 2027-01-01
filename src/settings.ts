@@ -1,0 +1,105 @@
+import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
+
+/** View state that survives a page refresh, kept in the browser's localStorage. */
+export interface Settings {
+  showContours: boolean
+  brush: BrushSettings
+  overlay: OverlaySettings
+  /** Absent until a camera has been saved for the current map. */
+  camera?: CameraState
+}
+
+export interface BrushSettings {
+  /** Null when moving the camera instead. */
+  tool: Tool | null
+  /** In meters. */
+  radius: number
+  /** From 0 to 1. */
+  strength: number
+}
+
+/** Ground within both limits is shown as usable. */
+export interface OverlaySettings {
+  visible: boolean
+  /** In degrees. */
+  maxSlope: number
+  /** Deepest usable water, in meters. */
+  maxDepth: number
+}
+
+export const MIN_RADIUS = 2
+export const MAX_RADIUS = 150
+
+export interface CameraState {
+  /** The ground point the camera orbits, in meters. */
+  x: number
+  z: number
+  distance: number
+  /** Angles in radians. */
+  yaw: number
+  pitch: number
+}
+
+const STORAGE_KEY = 'tower-defense:settings'
+
+export function loadSettings(defaults: Settings): Settings {
+  try {
+    return parseSettings(localStorage.getItem(STORAGE_KEY), defaults)
+  } catch {
+    return defaults // Storage is blocked.
+  }
+}
+
+let lastSaved = ''
+
+/** Writes the settings if they changed since this page last wrote them. */
+export function saveSettings(settings: Settings): void {
+  const json = JSON.stringify(settings)
+  if (json === lastSaved) return
+  lastSaved = json
+  try {
+    localStorage.setItem(STORAGE_KEY, json)
+  } catch (error) {
+    console.warn('Could not save settings', error)
+  }
+}
+
+/** Reads saved settings, using defaults for anything missing or malformed. */
+export function parseSettings(json: string | null, defaults: Settings): Settings {
+  let saved: unknown
+  try {
+    saved = JSON.parse(json ?? '')
+  } catch {
+    return { ...defaults }
+  }
+  if (typeof saved !== 'object' || saved === null) return { ...defaults }
+  const { showContours, brush, overlay, camera } = saved as Record<string, unknown>
+  return {
+    showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
+    brush: isBrush(brush) ? brush : defaults.brush,
+    overlay: isOverlay(overlay) ? overlay : defaults.overlay,
+    camera: isCameraState(camera) ? camera : defaults.camera,
+  }
+}
+
+function isBrush(value: unknown): value is BrushSettings {
+  if (typeof value !== 'object' || value === null) return false
+  const { tool, radius, strength } = value as Record<string, unknown>
+  return (
+    (tool === null || TOOL_IDS.includes(tool as Tool)) &&
+    typeof radius === 'number' && radius >= MIN_RADIUS && radius <= MAX_RADIUS &&
+    typeof strength === 'number' && strength > 0 && strength <= 1
+  )
+}
+
+function isOverlay(value: unknown): value is OverlaySettings {
+  if (typeof value !== 'object' || value === null) return false
+  const { visible, maxSlope, maxDepth } = value as Record<string, unknown>
+  return typeof visible === 'boolean' && Number.isFinite(maxSlope) && Number.isFinite(maxDepth)
+}
+
+function isCameraState(value: unknown): value is CameraState {
+  if (typeof value !== 'object' || value === null) return false
+  const camera = value as Record<string, unknown>
+  return ['x', 'z', 'distance', 'yaw', 'pitch'].every((key) => Number.isFinite(camera[key]))
+}
