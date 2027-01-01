@@ -1,17 +1,23 @@
 import * as THREE from 'three'
 import { BrushOutline } from '../render/brush-outline.ts'
+import type { EntityStore } from '../world/entities.ts'
+import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
+import { History } from './history.ts'
+import { Scatterer, type ScatterSettings } from './scatterer.ts'
 import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
 
-export const TOOL_IDS = ['raise', 'lower', 'smooth', 'flatten', 'ramp'] as const
-export type Tool = BrushTool | 'ramp'
+export const TOOL_IDS = [
+  'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase',
+] as const
+export type Tool = (typeof TOOL_IDS)[number]
 
 export interface ToolSettings {
   tool: Tool
   /** In meters. */
   radius: number
-  /** From 0 to 1. The ramp tool ignores it. */
+  /** From 0 to 1. Only used by tools that shape the ground gradually. */
   strength: number
 }
 
@@ -34,10 +40,19 @@ export interface EditorEvents {
   onRamp: (size: RampSize | undefined) => void
 }
 
-/** Turns left-button dragging on the canvas into brush strokes and ramps. */
+/** A stroke in progress, whichever tool it is for. */
+interface Stroke {
+  /** Applies the tool along a line. Returns the height samples that changed. */
+  paint: (from: Point, to: Point, dt: number) => Region | undefined
+  end: () => void
+}
+
+/** Turns left-button dragging on the canvas into edits to the map. */
 export class TerrainEditor {
   /** The active tool, or undefined when not editing. */
   settings: ToolSettings | undefined
+  /** What the scatter tool places. */
+  scatter: ScatterSettings | undefined
   readonly outline = new BrushOutline()
   private readonly element: HTMLElement
   private readonly camera: THREE.Camera
@@ -46,13 +61,15 @@ export class TerrainEditor {
   private readonly raycaster = new THREE.Raycaster()
   private readonly lastView = new THREE.Matrix4()
   private heightmap: Heightmap | undefined
+  private history = new History()
   private sculptor: Sculptor | undefined
+  private scatterer: Scatterer | undefined
   private pointer: THREE.Vector2 | undefined
   private pointerMoved = false
   /** The ground under the pointer. */
   private target: Point | undefined
   private stroke:
-    | { pointerId: number; settings: ToolSettings; tool: BrushTool; last?: Point; painted: boolean }
+    | (Stroke & { pointerId: number; radius: number; last?: Point; painted: boolean })
     | undefined
   private ramp: { pointerId: number; radius: number; from: Point; to: Point } | undefined
 
@@ -74,17 +91,19 @@ export class TerrainEditor {
   }
 
   get canUndo(): boolean {
-    return this.sculptor?.canUndo ?? false
+    return !this.isEditing && this.history.canUndo
   }
 
   get canRedo(): boolean {
-    return this.sculptor?.canRedo ?? false
+    return !this.isEditing && this.history.canRedo
   }
 
   /** Switches to another map, which starts with an empty undo history. */
-  setMap(heightmap: Heightmap): void {
-    this.heightmap = heightmap
-    this.sculptor = new Sculptor(heightmap)
+  setMap(map: { heightmap: Heightmap; entities: EntityStore; ground: GroundGrid }): void {
+    this.heightmap = map.heightmap
+    this.history = new History()
+    this.sculptor = new Sculptor(map.heightmap, this.history)
+    this.scatterer = new Scatterer(map, this.history)
     this.stroke = undefined
     this.target = undefined
     this.cancelRamp()
@@ -99,11 +118,11 @@ export class TerrainEditor {
   }
 
   undo(): void {
-    if (!this.isEditing) this.finishEdit(this.sculptor?.undo())
+    if (this.canUndo) this.finishEdit(this.history.undo())
   }
 
   redo(): void {
-    if (!this.isEditing) this.finishEdit(this.sculptor?.redo())
+    if (this.canRedo) this.finishEdit(this.history.redo())
   }
 
   /** Paints and moves the outline. Expects the camera's matrices to be current. */
@@ -123,8 +142,8 @@ export class TerrainEditor {
       this.outline.show(this.ramp.from, this.ramp.to, this.ramp.radius)
       return
     }
-    const settings = this.stroke?.settings ?? this.settings
-    if (settings && this.target) this.outline.show(this.target, this.target, settings.radius)
+    const radius = this.stroke?.radius ?? this.settings?.radius
+    if (radius && this.target) this.outline.show(this.target, this.target, radius)
     else this.outline.hide()
   }
 
@@ -133,11 +152,10 @@ export class TerrainEditor {
   }
 
   private paint(dt: number): void {
-    const { stroke, sculptor, target } = this
-    if (!stroke || !sculptor) return
+    const { stroke, target } = this
+    if (!stroke) return
     if (target) {
-      const brush = { ...stroke.settings, tool: stroke.tool }
-      const region = sculptor.paint(brush, stroke.last ?? target, target, dt)
+      const region = stroke.paint(stroke.last ?? target, target, dt)
       stroke.painted = true
       if (region) this.notify.onChange(region)
     }
@@ -164,8 +182,7 @@ export class TerrainEditor {
   }
 
   private finishEdit(region: Region | undefined): void {
-    if (!region) return
-    this.notify.onChange(region)
+    if (region) this.notify.onChange(region)
     this.notify.onEdit()
   }
 
@@ -182,19 +199,49 @@ export class TerrainEditor {
     if (event.button !== 0 || !this.settings || this.isEditing) return
     this.trackPointer(event)
     const start = this.pick()
-    if (!start || !this.sculptor) return
+    if (!start) return
     event.preventDefault()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     this.element.setPointerCapture(event.pointerId)
     this.target = start
     const { pointerId } = event
-    const settings = { ...this.settings }
-    const { tool, radius } = settings
+    const { tool, radius, strength } = this.settings
     if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }
     } else {
-      this.sculptor.beginStroke(start)
-      this.stroke = { pointerId, settings, tool, painted: false }
+      const stroke =
+        tool === 'scatter' || tool === 'erase'
+          ? this.startScattering(tool, radius)
+          : this.startSculpting(tool, radius, strength, start)
+      if (stroke) this.stroke = { ...stroke, pointerId, radius, painted: false }
+    }
+  }
+
+  private startSculpting(
+    tool: BrushTool,
+    radius: number,
+    strength: number,
+    start: Point,
+  ): Stroke | undefined {
+    const { sculptor } = this
+    if (!sculptor) return undefined
+    sculptor.beginStroke(start)
+    return {
+      paint: (from, to, dt) => sculptor.paint({ tool, radius, strength }, from, to, dt),
+      end: () => sculptor.endStroke(),
+    }
+  }
+
+  private startScattering(tool: 'scatter' | 'erase', radius: number): Stroke | undefined {
+    const { scatterer, scatter } = this
+    if (!scatterer || !scatter) return undefined
+    return {
+      paint: (from, to, dt) => {
+        if (tool === 'scatter') scatterer.scatter(scatter, radius, from, to, dt)
+        else scatterer.erase(radius, from, to)
+        return undefined
+      },
+      end: () => scatterer.endStroke(),
     }
   }
 
@@ -212,14 +259,15 @@ export class TerrainEditor {
       const { from, to, radius } = this.ramp
       this.cancelRamp()
       if (Math.hypot(to.x - from.x, to.z - from.z) < MIN_RAMP_LENGTH) return
-      this.finishEdit(this.sculptor?.ramp(from, to, radius))
+      const region = this.sculptor?.ramp(from, to, radius)
+      if (region) this.finishEdit(region)
       return
     }
     if (this.stroke?.pointerId !== event.pointerId) return
     // A quick click can begin and end between two frames.
     if (!this.stroke.painted) this.paint(1 / 60)
+    this.stroke.end()
     this.stroke = undefined
-    this.sculptor?.endStroke()
     this.notify.onEdit()
   }
 }

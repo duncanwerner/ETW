@@ -18,6 +18,16 @@ export interface Region {
   z1: number
 }
 
+/** The smallest region containing both. */
+export function unionRegions(a: Region, b: Region): Region {
+  return {
+    x0: Math.min(a.x0, b.x0),
+    z0: Math.min(a.z0, b.z0),
+    x1: Math.max(a.x1, b.x1),
+    z1: Math.max(a.z1, b.z1),
+  }
+}
+
 /** Converts meters to the stored form, limited to the range it can hold. */
 export function encodeHeight(height: number): number {
   return Math.min(Math.max(Math.round((height - MIN_HEIGHT) / HEIGHT_STEP), 0), MAX_RAW_HEIGHT)

@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { EntityStore } from '../src/world/entities.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { decodeMapFile, encodeMapFile } from '../src/world/map-file.ts'
 
 test('a map survives export and import', async () => {
   const map = new Heightmap(3, 2, (cx, cz) => cx < 1 || cz === 1)
   map.fill((x, z) => x * 0.5 - z)
-  const { heightmap, seed } = await decodeMapFile(await encodeMapFile({ heightmap: map, seed: 7 }))
+  const entities = new EntityStore(map)
+  entities.add({ type: 'tree', x: 5, z: 6, scale: 1.5 })
+  entities.add({ type: 'rock', x: 50, z: 90, integrity: 0.25 })
+  const file = await encodeMapFile({ heightmap: map, entities, seed: 7 })
+  const { heightmap, entities: copied, seed } = await decodeMapFile(file)
+  assert.deepEqual(copied.toSaved(), entities.toSaved())
   assert.equal(seed, 7)
   assert.deepEqual(heightmap.raw, map.raw)
   assert.equal(heightmap.hasChunk(1, 0), false)
@@ -30,7 +36,21 @@ test('files that are not valid maps are rejected', async () => {
   await assert.rejects(decodeMapFile(await gzip('hello')), /not a map file/)
   await assert.rejects(decodeMapFile(await gzip('{"type":"other"}\n')), /unsupported/)
   await assert.rejects(decodeMapFile(await gzip(JSON.stringify({ ...header, chunksX: 1e9 }), '\n')), /unsupported/)
-  await assert.rejects(decodeMapFile(await gzip(JSON.stringify(header), '\n', new Uint8Array(10))), /height samples/)
-  const whole = await encodeMapFile({ heightmap: new Heightmap(1, 1, () => true) })
+  await assert.rejects(decodeMapFile(await gzip(JSON.stringify(header), '\n', new Uint8Array(10))), /incomplete/)
+  const heightmap = new Heightmap(1, 1, () => true)
+  const whole = await encodeMapFile({ heightmap, entities: new EntityStore(heightmap) })
   await assert.rejects(decodeMapFile(whole.slice(0, whole.size - 20)), /damaged/)
+})
+
+test('damaged entities are rejected', async () => {
+  const raw = new Uint16Array(65 * 65)
+  const file = (type: number, x: number) => {
+    const entities = { count: 1, types: ['tree'], fields: ['x'] }
+    const header = { type: 'tower-defense-map', format: 1, chunksX: 1, chunksZ: 1, present: '1', entities }
+    return gzip(JSON.stringify(header), '\n', raw, new Uint16Array([type]), new Float32Array([x]))
+  }
+  const { entities } = await decodeMapFile(await file(0, 12))
+  assert.equal(entities.count, 1)
+  await assert.rejects(decodeMapFile(await file(1, 12)), /damaged entities/)
+  await assert.rejects(decodeMapFile(await file(0, NaN)), /damaged entities/)
 })

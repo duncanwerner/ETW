@@ -1,4 +1,5 @@
 import { createSignal, onSettled, Show } from 'solid-js'
+import type { ScatterSettings } from './editor/scatterer.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
 import {
@@ -14,6 +15,7 @@ import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
 import { StatsOverlay } from './ui/StatsOverlay.tsx'
+import { ENTITY_TYPES } from './world/entity-types.ts'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
 import { generateMap, MAP_SHAPES, type MapShape } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
@@ -35,9 +37,11 @@ function App() {
   const settings = loadSettings({
     showContours: true,
     brush: { tool: null, radius: 25, strength: 0.25 },
+    scatter: { type: ENTITY_TYPES[0].name, spacing: 8, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
+  const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
 
   const save = async () => {
@@ -66,7 +70,7 @@ function App() {
   const show = (next: OpenMap, camera?: CameraState) => {
     current = next
     setMap(next)
-    view?.setMap(next.heightmap, camera)
+    view?.setMap(next, camera)
     showHistory()
     setError(undefined)
     autosave()
@@ -121,6 +125,12 @@ function App() {
     view?.setTool(tool ? { tool, radius, strength } : undefined)
   }
 
+  const updateScatter = (change: Partial<ScatterSettings>) => {
+    settings.scatter = { ...settings.scatter, ...change }
+    setScatter(settings.scatter)
+    if (view) view.editor.scatter = settings.scatter
+  }
+
   const updateOverlay = (change: Partial<OverlaySettings>) => {
     settings.overlay = { ...settings.overlay, ...change }
     setOverlay(settings.overlay)
@@ -159,6 +169,7 @@ function App() {
       },
     })
     updateBrush({})
+    updateScatter({})
     updateOverlay({})
     view.setContours(settings.showContours)
     void loadMap()
@@ -227,10 +238,12 @@ function App() {
         <OverlayPanel overlay={overlay()} onChange={updateOverlay} />
         <EditPanel
           brush={brush()}
+          scatter={scatter()}
           ramp={ramp()}
           canUndo={history().canUndo}
           canRedo={history().canRedo}
           onBrush={updateBrush}
+          onScatter={updateScatter}
           onUndo={() => view?.editor.undo()}
           onRedo={() => view?.editor.redo()}
         />

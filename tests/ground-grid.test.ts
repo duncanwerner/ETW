@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { History } from '../src/editor/history.ts'
 import { Sculptor } from '../src/editor/sculptor.ts'
 import { GroundGrid } from '../src/world/ground-grid.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
@@ -40,7 +41,7 @@ test('positions off the map have no cell', () => {
 
 test('updating a region gives the same result as measuring everything', () => {
   const { map, grid } = setup((x, z) => Math.sin(x / 9) * 6 + Math.cos(z / 7) * 4)
-  const sculptor = new Sculptor(map)
+  const sculptor = new Sculptor(map, new History())
   // Odd and even centers, map corners, and a single-sample brush.
   for (const [x, z, radius] of [[33, 41, 7], [64, 64, 10], [0, 0, 5], [128, 20, 9], [50, 51, 0.5]]) {
     sculptor.beginStroke({ x, z })

@@ -1,3 +1,4 @@
+import { EntityStore } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 import type { GameMap } from './map-store.ts'
 import { createNoise } from './noise.ts'
@@ -36,5 +37,5 @@ export function generateMap(shape: MapShape, seed: number): GameMap {
     }
     return height
   })
-  return { heightmap, seed }
+  return { heightmap, entities: new EntityStore(heightmap), seed }
 }

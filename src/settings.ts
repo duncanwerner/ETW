@@ -1,9 +1,12 @@
+import type { ScatterSettings } from './editor/scatterer.ts'
 import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
+import { ENTITY_TYPES } from './world/entity-types.ts'
 
 /** View state that survives a page refresh, kept in the browser's localStorage. */
 export interface Settings {
   showContours: boolean
   brush: BrushSettings
+  scatter: ScatterSettings
   overlay: OverlaySettings
   /** Absent until a camera has been saved for the current map. */
   camera?: CameraState
@@ -29,6 +32,9 @@ export interface OverlaySettings {
 
 export const MIN_RADIUS = 2
 export const MAX_RADIUS = 150
+export const MIN_SPACING = 2
+export const MAX_SPACING = 40
+export const MAX_VARIATION = 0.5
 
 export interface CameraState {
   /** The ground point the camera orbits, in meters. */
@@ -73,10 +79,11 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     return { ...defaults }
   }
   if (typeof saved !== 'object' || saved === null) return { ...defaults }
-  const { showContours, brush, overlay, camera } = saved as Record<string, unknown>
+  const { showContours, brush, scatter, overlay, camera } = saved as Record<string, unknown>
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     brush: isBrush(brush) ? brush : defaults.brush,
+    scatter: isScatter(scatter) ? scatter : defaults.scatter,
     overlay: isOverlay(overlay) ? overlay : defaults.overlay,
     camera: isCameraState(camera) ? camera : defaults.camera,
   }
@@ -89,6 +96,16 @@ function isBrush(value: unknown): value is BrushSettings {
     (tool === null || TOOL_IDS.includes(tool as Tool)) &&
     typeof radius === 'number' && radius >= MIN_RADIUS && radius <= MAX_RADIUS &&
     typeof strength === 'number' && strength > 0 && strength <= 1
+  )
+}
+
+function isScatter(value: unknown): value is ScatterSettings {
+  if (typeof value !== 'object' || value === null) return false
+  const { type, spacing, variation } = value as Record<string, unknown>
+  return (
+    ENTITY_TYPES.some(({ name }) => name === type) &&
+    typeof spacing === 'number' && spacing >= MIN_SPACING && spacing <= MAX_SPACING &&
+    typeof variation === 'number' && variation >= 0 && variation <= MAX_VARIATION
   )
 }
 

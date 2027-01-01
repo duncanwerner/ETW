@@ -43,6 +43,7 @@ export function OverlayPanel(props: {
           <span class="ok">Within limits</span>
           <span class="steep">Too steep</span>
           <span class="deep">Too deep</span>
+          <span class="occupied">Occupied</span>
         </div>
       </Show>
     </>

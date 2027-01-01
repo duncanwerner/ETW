@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { History } from '../src/editor/history.ts'
 import { Sculptor, type BrushTool } from '../src/editor/sculptor.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 
 function setup(height: (x: number, z: number) => number = () => 10) {
   const map = new Heightmap(3, 3, () => true)
   map.fill(height)
-  return { map, sculptor: new Sculptor(map) }
+  const history = new History()
+  return { map, history, sculptor: new Sculptor(map, history) }
 }
 
 function stroke(sculptor: Sculptor, tool: BrushTool, x: number, z: number, options: { radius?: number; strength?: number; seconds?: number } = {}) {
@@ -51,23 +53,23 @@ test('smooth evens out bumps without shifting the average', () => {
 })
 
 test('undo and redo restore strokes exactly, in order', () => {
-  const { map, sculptor } = setup((x, z) => Math.sin(x / 9) * 8 + z * 0.1)
+  const { map, sculptor, history } = setup((x, z) => Math.sin(x / 9) * 8 + z * 0.1)
   const states = [map.raw.slice()]
   for (const tool of ['raise', 'smooth', 'flatten'] as const) {
     stroke(sculptor, tool, 70, 130)
     states.push(map.raw.slice())
   }
   for (const i of [2, 1, 0]) {
-    assert.ok(sculptor.undo())
+    assert.ok(history.undo())
     assert.deepEqual(map.raw, states[i])
   }
-  assert.equal(sculptor.canUndo, false)
+  assert.equal(history.canUndo, false)
   for (const i of [1, 2]) {
-    sculptor.redo()
+    history.redo()
     assert.deepEqual(map.raw, states[i])
   }
   stroke(sculptor, 'raise', 20, 20)
-  assert.equal(sculptor.canRedo, false)
+  assert.equal(history.canRedo, false)
 })
 
 test('chunk bounds follow edits, including on a shared corner', () => {
@@ -95,7 +97,7 @@ test('a fast drag paints a continuous line', () => {
 })
 
 test('a ramp makes an even slope between its ends, across a cliff', () => {
-  const { map, sculptor } = setup((x) => (x < 90 ? 10 : 30))
+  const { map, sculptor, history } = setup((x) => (x < 90 ? 10 : 30))
   const before = map.raw.slice()
   sculptor.ramp({ x: 50, z: 90 }, { x: 130, z: 90 }, 15)
   for (let x = 50; x <= 130; x += 5) near(map.heightAt(x, 90), 10 + (x - 50) / 4, 0.02)
@@ -103,7 +105,7 @@ test('a ramp makes an even slope between its ends, across a cliff', () => {
   near(map.heightAt(90, 94), 20, 0.02)
   for (const z of [74, 106]) assert.equal(map.heightAt(80, z), 10)
   assert.equal(map.heightAt(34, 90), 10)
-  sculptor.undo()
+  history.undo()
   assert.deepEqual(map.raw, before)
 })
 

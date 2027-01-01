@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
-import { GroundGrid } from '../world/ground-grid.ts'
 import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
-import type { Heightmap } from '../world/heightmap.ts'
+import type { EntityStore } from '../world/entities.ts'
+import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
+import type { GameMap } from '../world/map-store.ts'
+import { EntityRenderer } from './entity-renderer.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
@@ -25,6 +27,7 @@ export interface RenderStats {
   triangles: number
   visibleChunks: number
   totalChunks: number
+  entities: number
 }
 
 const STATS_INTERVAL_MS = 500
@@ -40,6 +43,8 @@ export class GameView {
   private heightTexture: THREE.DataTexture | undefined
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
+  private entities: EntityStore | undefined
+  private entityRenderer: EntityRenderer | undefined
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
@@ -66,7 +71,9 @@ export class GameView {
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
       onChange: (region) => {
         if (this.heightTexture) updateGridTexture(this.heightTexture, region)
-        if (this.ground) this.groundOverlay.update(this.ground.update(region))
+        if (this.ground) this.groundOverlay.updateGround(this.ground.update(region))
+        // Samples are 1m apart, so the region is also an area in meters.
+        this.entityRenderer?.invalidate(region)
       },
       onEdit: events.onEdit,
       onRamp: events.onRamp,
@@ -86,18 +93,21 @@ export class GameView {
   }
 
   /** Shows a map, from the given camera position or else its center. */
-  setMap(heightmap: Heightmap, camera?: CameraState): void {
+  setMap({ heightmap, entities }: GameMap, camera?: CameraState): void {
     this.removeMap()
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     this.ground = new GroundGrid(heightmap)
-    this.groundOverlay.setGrid(this.ground)
+    this.groundOverlay.setMap(this.ground, entities)
+    entities.takeChanges() // Everything so far is about to be drawn anyway.
+    this.entities = entities
+    this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
-    this.scene.add(this.terrain.mesh, this.sea.mesh)
+    this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
-    this.editor.setMap(heightmap)
+    this.editor.setMap({ heightmap, entities, ground: this.ground })
   }
 
   /** Gives the left button a tool. Without one, it pans the camera. */
@@ -131,7 +141,14 @@ export class GameView {
       this.scene.remove(part.mesh)
       part.dispose()
     }
+    if (this.entityRenderer) {
+      this.scene.remove(this.entityRenderer.group)
+      this.entityRenderer.dispose()
+    }
     this.heightTexture?.dispose()
+    this.entityRenderer = undefined
+    this.entities = undefined
+    this.ground = undefined
     this.terrain = undefined
     this.sea = undefined
     this.heightTexture = undefined
@@ -146,6 +163,7 @@ export class GameView {
     this.rtsCamera.followsGround = !this.editor.isEditing
     this.rtsCamera.update(dt)
     this.editor.update(dt)
+    this.updateEntities()
     this.terrain?.update(this.rtsCamera.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)
@@ -154,6 +172,20 @@ export class GameView {
     this.frames++
     this.cpuTotal += end - start
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
+  }
+
+  private updateEntities(): void {
+    const cells = this.entities?.takeChanges()
+    if (cells) {
+      this.groundOverlay.updateOccupants(cells)
+      this.entityRenderer?.invalidate({
+        x0: cells.x0 * CELL_SIZE,
+        z0: cells.z0 * CELL_SIZE,
+        x1: (cells.x1 + 1) * CELL_SIZE,
+        z1: (cells.z1 + 1) * CELL_SIZE,
+      })
+    }
+    this.entityRenderer?.update(this.rtsCamera.camera)
   }
 
   private reportStats(now: number): void {
@@ -165,6 +197,7 @@ export class GameView {
       triangles,
       visibleChunks: this.terrain?.visibleChunks ?? 0,
       totalChunks: this.terrain?.chunkCount ?? 0,
+      entities: this.entities?.count ?? 0,
     })
     this.statsStart = now
     this.frames = 0

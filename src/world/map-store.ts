@@ -1,8 +1,10 @@
+import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 
 /** A map with the details that belong to it. */
 export interface GameMap {
   heightmap: Heightmap
+  entities: EntityStore
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
 }
@@ -20,19 +22,21 @@ export interface SavedMap {
   present: Uint8Array<ArrayBuffer>
   raw: Uint16Array<ArrayBuffer>
   seed?: number
+  /** Missing from maps saved before entities existed. */
+  entities?: SavedEntities
 }
 
 const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, seed }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, seed }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
     present[i] = heightmap.hasChunk(i % chunksX, Math.floor(i / chunksX)) ? 1 : 0
   }
-  return { format: 1, chunksX, chunksZ, present, raw, seed }
+  return { format: 1, chunksX, chunksZ, present, raw, seed, entities: entities.toSaved() }
 }
 
 export function fromSavedMap(saved: SavedMap): GameMap {
@@ -40,7 +44,10 @@ export function fromSavedMap(saved: SavedMap): GameMap {
   const { chunksX, chunksZ, present, raw, seed } = saved
   const heightmap = new Heightmap(chunksX, chunksZ, (cx, cz) => present[cz * chunksX + cx] === 1)
   heightmap.load(raw)
-  return { heightmap, seed }
+  const entities = saved.entities
+    ? EntityStore.fromSaved(heightmap, saved.entities)
+    : new EntityStore(heightmap)
+  return { heightmap, entities, seed }
 }
 
 /** Reads the current map, or undefined if none was ever saved. */

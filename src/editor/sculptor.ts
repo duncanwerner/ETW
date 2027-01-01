@@ -1,4 +1,12 @@
-import { encodeHeight, HEIGHT_STEP, MIN_HEIGHT, type Heightmap, type Region } from '../world/heightmap.ts'
+import {
+  encodeHeight,
+  HEIGHT_STEP,
+  MIN_HEIGHT,
+  unionRegions,
+  type Heightmap,
+  type Region,
+} from '../world/heightmap.ts'
+import type { History } from './history.ts'
 
 /** Tools that act continuously under the pointer. */
 export type BrushTool = 'raise' | 'lower' | 'smooth' | 'flatten'
@@ -25,7 +33,6 @@ const CORE = 0.4
 
 /** Undo data is kept in square tiles, so that a stroke stores only what it touched. */
 const TILE_SIZE = 64
-const MAX_HISTORY_BYTES = 128 * 1024 * 1024
 
 interface TileChange {
   region: Region
@@ -40,33 +47,25 @@ interface Stroke {
   before: Map<number, Uint16Array>
 }
 
-/** Applies brush strokes to a heightmap and keeps their undo history. */
+/** Applies brush strokes to a heightmap. */
 export class Sculptor {
   private readonly heightmap: Heightmap
+  private readonly history: History
   /**
    * Unrounded heights. A gentle stroke moves the ground by less than one
    * storage step per frame, which would otherwise be rounded away.
    */
   private readonly precise: Float32Array
   private stroke: Stroke | undefined
-  private undoStack: TileChange[][] = []
-  private redoStack: TileChange[][] = []
   private sums = new Float64Array(0)
 
-  constructor(heightmap: Heightmap) {
+  constructor(heightmap: Heightmap, history: History) {
     this.heightmap = heightmap
+    this.history = history
     this.precise = new Float32Array(heightmap.raw.length)
     for (let i = 0; i < this.precise.length; i++) {
       this.precise[i] = heightmap.raw[i] * HEIGHT_STEP + MIN_HEIGHT
     }
-  }
-
-  get canUndo(): boolean {
-    return !this.stroke && this.undoStack.length > 0
-  }
-
-  get canRedo(): boolean {
-    return !this.stroke && this.redoStack.length > 0
   }
 
   /** Starts a stroke. Flatten levels the ground to the height found here. */
@@ -86,7 +85,7 @@ export class Sculptor {
       const x = from.x + ((to.x - from.x) * i) / dabs
       const z = from.z + ((to.z - from.z) * i) / dabs
       const region = this.dab(brush, x, z, dt / dabs, this.stroke)
-      if (region) changed = changed ? union(changed, region) : region
+      if (region) changed = changed ? unionRegions(changed, region) : region
     }
     if (changed) this.heightmap.commit(changed)
     return changed
@@ -144,36 +143,16 @@ export class Sculptor {
     }
     this.stroke = undefined
     if (!changes.length) return
-    this.undoStack.push(changes)
-    this.redoStack = []
-    let bytes = 0
-    for (let i = this.undoStack.length - 1; i >= 0; i--) {
-      for (const change of this.undoStack[i]) bytes += change.before.byteLength * 2
-      if (bytes > MAX_HISTORY_BYTES && i < this.undoStack.length - 1) {
-        this.undoStack.splice(0, i + 1)
-        break
-      }
-    }
+    this.history.push({
+      bytes: changes.reduce((sum, change) => sum + change.before.byteLength * 2, 0),
+      undo: () => this.apply(changes, 'before'),
+      redo: () => this.apply(changes, 'after'),
+    })
   }
 
-  undo(): Region | undefined {
-    return this.canUndo ? this.step(this.undoStack, this.redoStack, 'before') : undefined
-  }
-
-  redo(): Region | undefined {
-    return this.canRedo ? this.step(this.redoStack, this.undoStack, 'after') : undefined
-  }
-
-  private step(
-    source: TileChange[][],
-    destination: TileChange[][],
-    version: 'before' | 'after',
-  ): Region | undefined {
-    const changes = source.pop()
-    if (!changes) return undefined
-    destination.push(changes)
+  private apply(changes: TileChange[], version: 'before' | 'after'): Region {
     for (const change of changes) this.restoreRegion(change.region, change[version])
-    const changed = changes.map((change) => change.region).reduce(union)
+    const changed = changes.map((change) => change.region).reduce(unionRegions)
     this.heightmap.commit(changed)
     return changed
   }
@@ -309,13 +288,4 @@ function falloff(distance: number): number {
   if (distance <= CORE) return 1
   const t = (1 - distance) / (1 - CORE)
   return t * t * (3 - 2 * t)
-}
-
-function union(a: Region, b: Region): Region {
-  return {
-    x0: Math.min(a.x0, b.x0),
-    z0: Math.min(a.z0, b.z0),
-    x1: Math.max(a.x1, b.x1),
-    z1: Math.max(a.z1, b.z1),
-  }
 }

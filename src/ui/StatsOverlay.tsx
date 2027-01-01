@@ -15,6 +15,8 @@ export function StatsOverlay(props: { stats: RenderStats }) {
       <dd>
         {props.stats.visibleChunks} / {props.stats.totalChunks}
       </dd>
+      <dt>Entities</dt>
+      <dd>{props.stats.entities.toLocaleString()}</dd>
     </dl>
   )
 }

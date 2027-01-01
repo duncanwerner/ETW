@@ -3,19 +3,24 @@ import type { Region } from '../world/heightmap.ts'
 
 /** Wraps an integer grid, stored row by row, for reading with texelFetch(). */
 export function createGridTexture(
-  data: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>,
+  data: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>,
   width: number,
   height: number,
 ): THREE.DataTexture {
-  const isByte = data instanceof Uint8Array
+  const [type, internalFormat] =
+    data instanceof Uint8Array
+      ? ([THREE.UnsignedByteType, 'R8UI'] as const)
+      : data instanceof Uint16Array
+        ? ([THREE.UnsignedShortType, 'R16UI'] as const)
+        : ([THREE.UnsignedIntType, 'R32UI'] as const)
   const texture = new THREE.DataTexture(
     data,
     width,
     height,
     THREE.RedIntegerFormat,
-    isByte ? THREE.UnsignedByteType : THREE.UnsignedShortType,
+    type,
   )
-  texture.internalFormat = isByte ? 'R8UI' : 'R16UI'
+  texture.internalFormat = internalFormat
   // Rows are tightly packed, so they may not start on a multiple of 4 bytes.
   texture.unpackAlignment = data.BYTES_PER_ELEMENT
   texture.needsUpdate = true

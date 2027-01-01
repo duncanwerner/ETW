@@ -1,6 +1,15 @@
 import { Show } from 'solid-js'
+import type { ScatterSettings } from '../editor/scatterer.ts'
 import type { RampSize, Tool } from '../editor/terrain-editor.ts'
-import { MAX_RADIUS, MIN_RADIUS, type BrushSettings } from '../settings.ts'
+import {
+  MAX_RADIUS,
+  MAX_SPACING,
+  MAX_VARIATION,
+  MIN_RADIUS,
+  MIN_SPACING,
+  type BrushSettings,
+} from '../settings.ts'
+import { ENTITY_TYPES } from '../world/entity-types.ts'
 
 /** In keyboard order: the first is selected with 1, and so on. */
 export const TOOLS: readonly { id: Tool; label: string }[] = [
@@ -9,14 +18,20 @@ export const TOOLS: readonly { id: Tool; label: string }[] = [
   { id: 'smooth', label: 'Smooth' },
   { id: 'flatten', label: 'Flatten' },
   { id: 'ramp', label: 'Ramp' },
+  { id: 'scatter', label: 'Scatter' },
+  { id: 'erase', label: 'Erase' },
 ]
+
+const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
 export function EditPanel(props: {
   brush: BrushSettings
+  scatter: ScatterSettings
   ramp: RampSize | undefined
   canUndo: boolean
   canRedo: boolean
   onBrush: (change: Partial<BrushSettings>) => void
+  onScatter: (change: Partial<ScatterSettings>) => void
   onUndo: () => void
   onRedo: () => void
 }) {
@@ -60,7 +75,44 @@ export function EditPanel(props: {
           {props.ramp ? describeRamp(props.ramp) : 'Drag from one end to the other'}
         </p>
       </Show>
-      <Show when={props.brush.tool && props.brush.tool !== 'ramp'}>
+      <Show when={props.brush.tool === 'scatter'}>
+        <label class="slider">
+          Type
+          <select
+            onChange={(e) => {
+              props.onScatter({ type: ENTITY_TYPES[e.currentTarget.selectedIndex].name })
+              e.currentTarget.blur() // Gives the keyboard back to the camera.
+            }}
+          >
+            {ENTITY_TYPES.map(({ name }) => (
+              <option selected={name === props.scatter.type}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <label class="slider">
+          Spacing
+          <input
+            type="range"
+            min={MIN_SPACING}
+            max={MAX_SPACING}
+            value={props.scatter.spacing}
+            onInput={(e) => props.onScatter({ spacing: e.currentTarget.valueAsNumber })}
+          />
+          <output>{props.scatter.spacing}m</output>
+        </label>
+        <label class="slider">
+          Variation
+          <input
+            type="range"
+            min={0}
+            max={MAX_VARIATION * 100}
+            value={Math.round(props.scatter.variation * 100)}
+            onInput={(e) => props.onScatter({ variation: e.currentTarget.valueAsNumber / 100 })}
+          />
+          <output>{Math.round(props.scatter.variation * 100)}%</output>
+        </label>
+      </Show>
+      <Show when={GRADUAL_TOOLS.includes(props.brush.tool)}>
         <label class="slider">
           Strength
           <input

@@ -108,7 +108,7 @@ body {
 
 .slider {
   display: grid;
-  grid-template-columns: 56px 1fr 40px;
+  grid-template-columns: 58px 1fr 40px;
   align-items: center;
   gap: 8px;
   margin-top: 6px;
@@ -178,7 +178,8 @@ body {
 
 .legend {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 14px;
   margin-top: 6px;
   font-size: 12px;
 }
@@ -203,4 +204,8 @@ body {
 
 .legend .deep {
   --swatch: #9a62e8;
+}
+
+.legend .occupied {
+  --swatch: #f6b13c;
 }

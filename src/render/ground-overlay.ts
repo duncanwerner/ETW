@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { OverlaySettings } from '../settings.ts'
+import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, SLOPE_STEP, type GroundGrid } from '../world/ground-grid.ts'
 import { HEIGHT_STEP, MIN_HEIGHT, SEA_LEVEL, type Region } from '../world/heightmap.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
@@ -14,6 +15,7 @@ export class GroundOverlay {
     overlayMaxDepth: { value: 0 },
     cellSlopes: { value: null as THREE.DataTexture | null },
     cellLowest: { value: null as THREE.DataTexture | null },
+    cellOccupants: { value: null as THREE.DataTexture | null },
   }
 
   configure({ visible, maxSlope, maxDepth }: OverlaySettings): void {
@@ -22,23 +24,31 @@ export class GroundOverlay {
     this.uniforms.overlayMaxDepth.value = maxDepth
   }
 
-  setGrid(grid: GroundGrid): void {
+  setMap(grid: GroundGrid, entities: EntityStore): void {
     this.dispose()
     const { cellsX, cellsZ } = grid
     this.uniforms.cellSlopes.value = createGridTexture(grid.slopes, cellsX, cellsZ)
     this.uniforms.cellLowest.value = createGridTexture(grid.lowest, cellsX, cellsZ)
+    this.uniforms.cellOccupants.value = createGridTexture(entities.occupants, cellsX, cellsZ)
   }
 
-  /** Uploads cells that changed. */
-  update(cells: Region): void {
+  /** Uploads cells where the ground changed. */
+  updateGround(cells: Region): void {
     const { cellSlopes, cellLowest } = this.uniforms
     if (cellSlopes.value) updateGridTexture(cellSlopes.value, cells)
     if (cellLowest.value) updateGridTexture(cellLowest.value, cells)
   }
 
+  /** Uploads cells where entities came or went. */
+  updateOccupants(cells: Region): void {
+    const { cellOccupants } = this.uniforms
+    if (cellOccupants.value) updateGridTexture(cellOccupants.value, cells)
+  }
+
   dispose(): void {
     this.uniforms.cellSlopes.value?.dispose()
     this.uniforms.cellLowest.value?.dispose()
+    this.uniforms.cellOccupants.value?.dispose()
   }
 }
 
@@ -49,6 +59,7 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
   uniform float overlayMaxDepth;
   uniform highp usampler2D cellSlopes;
   uniform highp usampler2D cellLowest;
+  uniform highp usampler2D cellOccupants;
 
   vec3 applyGroundOverlay(vec3 color, vec2 position) {
     vec2 inCells = position / ${CELL_SIZE.toFixed(1)};
@@ -60,7 +71,8 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
     float lowest = float(texelFetch(cellLowest, cell, 0).r) * ${HEIGHT_STEP.toFixed(8)} + ${MIN_HEIGHT.toFixed(1)};
 
     vec3 tint = vec3(0.16, 0.75, 0.28);
-    if (${SEA_LEVEL.toFixed(1)} - lowest > overlayMaxDepth) tint = vec3(0.32, 0.12, 0.80);
+    if (texelFetch(cellOccupants, cell, 0).r != 0u) tint = vec3(0.95, 0.55, 0.04);
+    else if (${SEA_LEVEL.toFixed(1)} - lowest > overlayMaxDepth) tint = vec3(0.32, 0.12, 0.80);
     else if (slope > overlayMaxSlope) tint = vec3(0.85, 0.10, 0.04);
 
     // Cell borders, once cells are large enough on screen to tell apart.
