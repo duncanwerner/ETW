@@ -77,8 +77,8 @@ are listed.
 ## Effects lab
 
 With the dev server running, <http://localhost:5173/effects.html> shows fire, smoke, explosions and
-burning trees, each made from three different sets of art to compare. Like the asset browser, it is a development
-tool, reads its art from `kits/`, and is not part of the production build.
+burning trees, each made from three different sets of art to compare. Like the asset browser, it is
+a development tool, reads its art from `kits/`, and is not part of the production build.
 
 It uses the Particle Pack and Smoke Particles from the list above, and animated sheets that Unity
 [released under CC0](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks).
@@ -116,4 +116,9 @@ Conventions and decisions:
   decides its model and starting values. The grid only records which entity occupies a cell.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.
+- Particles are flat sprites that face the camera, moved and sorted on the CPU and drawn in one call.
+  Sprite sheets differ in whether their colors are already multiplied by their opacity, which
+  `src/effects/sheets.ts` records for each.
+- Burning trees take their flame positions from the surface of their model, so new models need no
+  setup. Parts whose material is named "leaves" burn away, and the rest chars and stays.
 - Maps are saved whole, so changing the generator never alters existing maps.
