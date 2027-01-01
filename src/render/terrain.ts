@@ -1,8 +1,10 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, SEA_LEVEL, type Heightmap } from '../world/heightmap.ts'
+import { CHUNK_SIZE, type Heightmap } from '../world/heightmap.ts'
 import { BRUSH_OUTLINE_GLSL, type BrushOutline } from './brush-outline.ts'
 import { GROUND_OVERLAY_GLSL, type GroundOverlay } from './ground-overlay.ts'
 import { setFrustum } from './frustum.ts'
+import { GROUND_SURFACE_GLSL } from './ground-surface.ts'
+import { groundTextures } from './ground-textures.ts'
 import { HEIGHT_GLSL } from './height-texture.ts'
 
 /** Height between contour lines in meters. Major lines are drawn heavier. */
@@ -15,7 +17,7 @@ const CONTOUR_MAJOR = 25
  * shadow map gets one more, which adds chunks that cast shadows into view.
  */
 export class Terrain {
-  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshLambertMaterial>
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshPhongMaterial>
   readonly chunkCount: number
   private readonly contours = { value: false }
   private readonly origins: THREE.InstancedBufferAttribute
@@ -133,17 +135,20 @@ function createChunkGeometry(): THREE.InstancedBufferGeometry {
   return geometry
 }
 
-/** A standard lit material with displacement and placeholder ground colors. */
+/** A standard lit material with displacement and generated ground detail. */
 function createTerrainMaterial(
   heightTexture: THREE.DataTexture,
   showContours: THREE.IUniform<boolean>,
   brushOutline: BrushOutline,
   groundOverlay: GroundOverlay,
-): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial()
+): THREE.MeshPhongMaterial {
+  const material = new THREE.MeshPhongMaterial({ specular: 0x777777, shininess: 24 })
+  const { noise, bumps } = groundTextures()
   material.onBeforeCompile = (shader) => {
     shader.uniforms.heightTexture = { value: heightTexture }
     shader.uniforms.showContours = showContours
+    shader.uniforms.groundNoise = { value: noise }
+    shader.uniforms.groundBumps = { value: bumps }
     Object.assign(shader.uniforms, brushOutline.uniforms, groundOverlay.uniforms)
 
     shader.vertexShader = shader.vertexShader
@@ -183,6 +188,7 @@ function createTerrainMaterial(
         varying vec2 vPosition;
         ${BRUSH_OUTLINE_GLSL}
         ${GROUND_OVERLAY_GLSL}
+        ${GROUND_SURFACE_GLSL}
 
         // Coverage of lines at every multiple of interval, halfWidth in pixels.
         // Fades out where lines would be too close together to tell apart.
@@ -195,11 +201,10 @@ function createTerrainMaterial(
       .replace(
         '#include <color_fragment>',
         /* glsl */ `
-        vec3 grass = mix(vec3(0.10, 0.20, 0.05), vec3(0.28, 0.34, 0.12), smoothstep(-40.0, 40.0, vGround.x));
         float steepness = length(vGround.yz);
-        vec3 sand = vec3(0.42, 0.36, 0.22);
-        vec3 soil = mix(sand, grass, smoothstep(0.8, 2.0, vGround.x - ${SEA_LEVEL.toFixed(1)}));
-        diffuseColor.rgb = mix(soil, vec3(0.27, 0.24, 0.20), smoothstep(0.38, 0.55, steepness));
+        vec3 smoothNormal = vec3(vGround.y, sqrt(max(1.0 - steepness * steepness, 0.0)), vGround.z);
+        GroundSurface surface = groundSurface(vec3(vPosition.x, vGround.x, vPosition.y), smoothNormal);
+        diffuseColor.rgb = surface.color;
 
         diffuseColor.rgb = applyGroundOverlay(diffuseColor.rgb, vPosition);
 
@@ -214,6 +219,11 @@ function createTerrainMaterial(
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.02, 0.01), line);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), brushLine(vPosition));`,
+      )
+      .replace('#include <specularmap_fragment>', 'float specularStrength = surface.shine;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        'normal = normalize((viewMatrix * vec4(surface.normal, 0.0)).xyz);',
       )
   }
   return material
