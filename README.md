@@ -10,6 +10,24 @@ npm test        # run the unit tests
 npm run build   # type-check and build for production
 ```
 
+`npm run tunnel` needs the dev server running on port 5173. Anyone with the address it prints can
+reach the dev server, including the source code, so stop it when you are done.
+
+## Controls
+
+| Action | Mouse or trackpad | Keys |
+| --- | --- | --- |
+| Move | Drag with the Move tool, or middle-drag | WASD or arrows |
+| Zoom | Wheel or scroll | |
+| Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
+| Choose a tool | | 1 to 7, or Esc for Move |
+| Brush size | | [ and ] |
+| Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
+
+The current map is saved in the browser as you work. There is only one, and browsers keep it
+separately for each address, so use Export and Import to keep copies or to move a map to another
+device or address.
+
 ## Placeholder art
 
 Trees and rocks use temporary models that are not part of this repository. Without them the
@@ -62,3 +80,25 @@ unzip 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/*' License_Standard.
 
 Other kits work too: each folder in `kits/` is a kit, and its `.glb`, `.gltf` and `.png` files
 are listed.
+
+## How it fits together
+
+- `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
+  generation, saving and map files.
+- `src/editor/`: the tools that change a map, and undo.
+- `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
+- `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
+- `tests/`: unit tests for everything that works without a GPU.
+
+Conventions and decisions:
+
+- One unit is one meter. x points east, z points south and y points up, with the sea at 0.
+- Heights are samples 1m apart, stored as 16-bit steps of 1/64m. Terrain comes in chunks of 64m,
+  so map sides are multiples of that.
+- The ground grid has 2m cells. It stores facts, such as slope and height, and not whether a cell
+  is passable. That depends on who is asking, so units compare the facts with their own limits.
+- Trees and rocks are entities, separate from the grid. Each has a type name, such as `tree`, which
+  decides its model and starting values. The grid only records which entity occupies a cell.
+- An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
+  range from 0 to 1.
+- Maps are saved whole, so changing the generator never alters existing maps.
