@@ -11,6 +11,13 @@ import { HEIGHT_GLSL } from './height-texture.ts'
 const CONTOUR_MINOR = 5
 const CONTOUR_MAJOR = 25
 
+/** What is stored for the ground across a whole map. */
+export interface TerrainTextures {
+  heights: THREE.DataTexture
+  scorch: THREE.DataTexture
+  paths: THREE.DataTexture
+}
+
 /**
  * Draws a heightmap as instances of one flat chunk grid, displaced in the
  * vertex shader. Only chunks in view are submitted, in a single draw call. The
@@ -32,8 +39,7 @@ export class Terrain {
 
   constructor(
     heightmap: Heightmap,
-    heightTexture: THREE.DataTexture,
-    scorchTexture: THREE.DataTexture,
+    textures: TerrainTextures,
     brushOutline: BrushOutline,
     groundOverlay: GroundOverlay,
   ) {
@@ -54,13 +60,13 @@ export class Terrain {
 
     this.mesh = new THREE.Mesh(
       geometry,
-      createTerrainMaterial(heightTexture, scorchTexture, this.contours, brushOutline, groundOverlay),
+      createTerrainMaterial(textures, this.contours, brushOutline, groundOverlay),
     )
     // Culling happens per chunk in update().
     this.mesh.frustumCulled = false
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
-    this.mesh.customDepthMaterial = createTerrainDepthMaterial(heightTexture)
+    this.mesh.customDepthMaterial = createTerrainDepthMaterial(textures.heights)
     // Chunks that only cast shadows come last, and are left out of the view.
     this.mesh.onBeforeShadow = () => (geometry.instanceCount = this.total)
     this.mesh.onAfterShadow = () => (geometry.instanceCount = this.visible)
@@ -138,8 +144,7 @@ function createChunkGeometry(): THREE.InstancedBufferGeometry {
 
 /** A standard lit material with displacement and generated ground detail. */
 function createTerrainMaterial(
-  heightTexture: THREE.DataTexture,
-  scorchTexture: THREE.DataTexture,
+  { heights, scorch, paths }: TerrainTextures,
   showContours: THREE.IUniform<boolean>,
   brushOutline: BrushOutline,
   groundOverlay: GroundOverlay,
@@ -147,8 +152,9 @@ function createTerrainMaterial(
   const material = new THREE.MeshPhongMaterial({ specular: 0x777777, shininess: 24 })
   const { noise, bumps } = groundTextures()
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.heightTexture = { value: heightTexture }
-    shader.uniforms.scorch = { value: scorchTexture }
+    shader.uniforms.heightTexture = { value: heights }
+    shader.uniforms.scorch = { value: scorch }
+    shader.uniforms.paths = { value: paths }
     shader.uniforms.showContours = showContours
     shader.uniforms.groundNoise = { value: noise }
     shader.uniforms.groundBumps = { value: bumps }

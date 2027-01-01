@@ -1,16 +1,21 @@
 import { SEA_LEVEL } from '../world/heightmap.ts'
-import { SCORCH_SIZE } from '../world/scorch.ts'
+import { SQUARE_SIZE } from '../world/ground-layer.ts'
+
+/** Average width of the stones in paths, in meters. */
+const STONE_SIZE = 0.8
 
 /**
  * Declares groundSurface(), which decides what the ground is made of from its
- * elevation and slope, and where it is burnt. Needs the textures from groundTextures()
- * and of a ScorchMap as uniforms.
+ * elevation and slope, and where it is burnt or has a path. Needs the textures from
+ * groundTextures(), and of a ScorchMap and a PathMap, as uniforms.
  */
 export const GROUND_SURFACE_GLSL = /* glsl */ `
   uniform sampler2D groundNoise;
   uniform sampler2D groundBumps;
   // How burnt the ground is, across the whole map.
   uniform sampler2D scorch;
+  // How densely the ground is paved, in the same way.
+  uniform sampler2D paths;
 
   struct GroundSurface {
     vec3 color;
@@ -71,6 +76,58 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
     if (weight < 0.01) return vec3(0.0);
     Tiling t = tiling(uv, dx, dy);
     return weight * vec3(sampleTiled(groundNoise, t).g, sampleTiled(groundBumps, t).ba * 2.0 - 1.0);
+  }
+
+  float pathAt(vec2 p) {
+    return textureLod(paths, p / vec2(textureSize(paths, 0)) / ${SQUARE_SIZE.toFixed(1)}, 0.0).r;
+  }
+
+  // The share of stones to lay around a place. The stored density fades out at the
+  // side of a path, so look further in, or the sides of full paths would have holes.
+  float densityOf(vec2 p) {
+    float here = pathAt(p);
+    vec2 reach = vec2(1.2, 0.0);
+    float around = max(
+      max(pathAt(p + reach.xy), pathAt(p - reach.xy)),
+      max(pathAt(p + reach.yx), pathAt(p - reach.yx))
+    );
+    return here >= 0.5 * around ? max(here, around) : here;
+  }
+
+  // One of the irregular stones that a path is paved with.
+  struct Stone {
+    // Its center in meters, and the direction from there, longer toward the edge.
+    vec2 center;
+    vec2 outward;
+    // Distance to the next stone, in meters. 0 in the middle of the gap.
+    float border;
+    float random;
+  };
+
+  Stone stoneAt(vec2 p) {
+    vec2 scaled = p / ${STONE_SIZE.toFixed(2)};
+    ivec2 cell = ivec2(floor(scaled));
+    float nearest = 1e3;
+    float second = 1e3;
+    Stone stone;
+    for (int z = -1; z <= 1; z++) {
+      for (int x = -1; x <= 1; x++) {
+        ivec2 at = cell + ivec2(x, z);
+        float random = randomAt(at);
+        // Kept away from the cell's edges, for stones of similar sizes.
+        vec2 center = vec2(at) + 0.2 + 0.6 * vec2(random, randomAt(at + ivec2(57, 113)));
+        float away = distance(scaled, center);
+        if (away < nearest) {
+          second = nearest;
+          nearest = away;
+          stone.center = center * ${STONE_SIZE.toFixed(2)};
+          stone.outward = scaled - center;
+          stone.random = random;
+        } else second = min(second, away);
+      }
+    }
+    stone.border = (second - nearest) * ${STONE_SIZE.toFixed(2)};
+    return stone;
   }
 
   GroundSurface groundSurface(vec3 p, vec3 n) {
@@ -163,7 +220,37 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
     float ripplesVisible = snow * medium.a * (1.0 - smoothstep(0.2, 0.7, metersPerPixel));
     bump.xz += wind * ripple * 0.11 * ripplesVisible;
 
-    float burnt = texture(scorch, p.xz / vec2(textureSize(scorch, 0)) / ${SCORCH_SIZE.toFixed(1)}).r;
+    float density = pathAt(p.xz);
+    if (density > 0.0) {
+      Stone stone = stoneAt(p.xz);
+      // Decided once for each stone, so that none are cut off. Missing ones tend
+      // to be together. The curve makes their share match the density.
+      float clump = smoothstep(0.1, 0.9, wander(stone.center * 0.45));
+      float rank = 0.5 * (stone.random + clump);
+      rank = rank < 0.5 ? 2.0 * rank * rank : 1.0 - 2.0 * (1.0 - rank) * (1.0 - rank);
+      float laid = step(rank, densityOf(stone.center));
+      float blur = max(0.05, metersPerPixel);
+      float top = smoothstep(0.06, 0.06 + blur, stone.border);
+      // Packed earth in the joints of dense paths, and the ground itself in sparse ones.
+      float joint = smoothstep(0.75, 1.0, density);
+      float covered = laid * mix(smoothstep(0.0, 0.06 + metersPerPixel, stone.border), 1.0, joint);
+      // From afar, only their average shows.
+      float detail = 1.0 - smoothstep(0.15, 0.45, metersPerPixel);
+      top = mix(0.75, top, detail);
+      covered = mix(density, covered, detail);
+
+      vec3 earth = vec3(0.21, 0.155, 0.10) * mix(0.75, 1.25, small.r);
+      float shade = mix(1.0, mix(0.72, 1.28, fract(stone.random * 7.3)), detail);
+      vec3 stoneColor = vec3(0.30, 0.29, 0.265) * shade * mix(0.85, 1.15, small.b) * mix(0.9, 1.1, medium.r);
+      color = mix(color, mix(earth, stoneColor, top) * mix(1.0, 0.62, wet), covered);
+      // Flat on top and rounded off at the edge.
+      float edge = 1.0 - smoothstep(0.06, 0.24, stone.border);
+      vec3 rounded = vec3(stone.outward.x, 0.0, stone.outward.y) * (0.15 + 1.1 * edge) + 0.15 * soilNormal;
+      bump = mix(bump, mix(soilNormal * 0.25, rounded, top * detail), covered);
+      shine = mix(shine, mix(0.05, 0.22, top), covered * (1.0 - wet));
+    }
+
+    float burnt = texture(scorch, p.xz / vec2(textureSize(scorch, 0)) / ${SQUARE_SIZE.toFixed(1)}).r;
     if (burnt > 0.0) {
       // Noise makes the edge ragged, and leaves a few spots that burned less.
       float ragged = burnt + (wander(p.xz * 0.9) - 0.5) * 0.35 + (wander(p.xz * 2.7) - 0.5) * 0.25;

@@ -2,17 +2,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EntityStore } from '../src/world/entities.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
+import { PathMap } from '../src/world/paths.ts'
 import { decodeMapFile, encodeMapFile } from '../src/world/map-file.ts'
 
 test('a map survives export and import', async () => {
   const map = new Heightmap(3, 2, (cx, cz) => cx < 1 || cz === 1)
   map.fill((x, z) => x * 0.5 - z)
   const entities = new EntityStore(map)
+  const paths = new PathMap(map)
+  paths.paint({ x: 10, z: 70 }, { x: 40, z: 100 }, 3, 1)
   entities.add({ type: 'common tree', x: 5, z: 6, scale: 1.5 })
   entities.add({ type: 'medium rock', x: 50, z: 90, integrity: 0.25 })
-  const file = await encodeMapFile({ heightmap: map, entities, seed: 7, hemisphere: 'northern' })
-  const { heightmap, entities: copied, seed, hemisphere } = await decodeMapFile(file)
+  const file = await encodeMapFile({ heightmap: map, entities, paths, seed: 7, hemisphere: 'northern' })
+  const { heightmap, entities: copied, paths: copiedPaths, seed, hemisphere } = await decodeMapFile(file)
   assert.deepEqual(copied.toSaved(), entities.toSaved())
+  assert.ok(copiedPaths.isPath(25, 85))
+  assert.deepEqual(copiedPaths.amounts, paths.amounts)
   assert.equal(seed, 7)
   assert.equal(hemisphere, 'northern')
   assert.deepEqual(heightmap.raw, map.raw)
@@ -39,7 +44,7 @@ test('files that are not valid maps are rejected', async () => {
   await assert.rejects(decodeMapFile(await gzip(JSON.stringify({ ...header, chunksX: 1e9 }), '\n')), /unsupported/)
   await assert.rejects(decodeMapFile(await gzip(JSON.stringify(header), '\n', new Uint8Array(10))), /incomplete/)
   const heightmap = new Heightmap(1, 1, () => true)
-  const whole = await encodeMapFile({ heightmap, entities: new EntityStore(heightmap) })
+  const whole = await encodeMapFile({ heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap) })
   await assert.rejects(decodeMapFile(whole.slice(0, whole.size - 20)), /damaged/)
 })
 

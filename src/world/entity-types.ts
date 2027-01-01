@@ -105,6 +105,11 @@ export const ENTITY_TYPES: readonly EntityType[] = [
   grass('tall wispy grass', 'Grass_Wispy_Tall', 2.1),
 ]
 
+/** Types that the game no longer has, and that are left out when a map is opened. */
+export const DROPPED_TYPES: readonly string[] = [
+  'small rock path', 'small rock path 2', 'small rock path 3', 'thin rock path', 'wide rock path',
+]
+
 /**
  * Stands in for types that a map uses but the game no longer has, so that
  * opening and saving the map doesn't lose them.

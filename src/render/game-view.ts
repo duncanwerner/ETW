@@ -9,6 +9,7 @@ import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
+import type { PathMap } from '../world/paths.ts'
 import { raycastGround } from '../world/raycast.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
@@ -67,6 +68,8 @@ export class GameView {
   /** Burnt ground. It isn't part of the map, so each game starts without any. */
   private scorch: ScorchMap | undefined
   private scorchTexture: THREE.DataTexture | undefined
+  private paths: PathMap | undefined
+  private pathTexture: THREE.DataTexture | undefined
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
@@ -127,7 +130,7 @@ export class GameView {
   }
 
   /** Shows a map, from the given camera position or else its center. */
-  setMap({ heightmap, entities, hemisphere = DEFAULT_HEMISPHERE }: GameMap, camera?: CameraState): void {
+  setMap({ heightmap, entities, paths, hemisphere = DEFAULT_HEMISPHERE }: GameMap, camera?: CameraState): void {
     this.removeMap()
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
@@ -140,17 +143,23 @@ export class GameView {
     this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
+    this.paths = paths
+    this.pathTexture = createSmoothTexture(paths.amounts, paths.columns, paths.rows)
+    paths.takeChanges() // The new texture has them already.
     this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.effectsRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(
-      heightmap, this.heightTexture, this.scorchTexture, this.editor.outline, this.groundOverlay,
+      heightmap,
+      { heights: this.heightTexture, scorch: this.scorchTexture, paths: this.pathTexture },
+      this.editor.outline,
+      this.groundOverlay,
     )
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
     this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
-    this.editor.setMap({ heightmap, entities, ground: this.ground })
+    this.editor.setMap({ heightmap, entities, paths, ground: this.ground })
     this.selection.setMap(entities)
   }
 
@@ -203,6 +212,7 @@ export class GameView {
     this.effectsRenderer.setMap(undefined)
     this.heightTexture?.dispose()
     this.scorchTexture?.dispose()
+    this.pathTexture?.dispose()
     this.entityRenderer = undefined
     this.entities = undefined
     this.fires = undefined
@@ -214,6 +224,8 @@ export class GameView {
     this.craters = undefined
     this.scorch = undefined
     this.scorchTexture = undefined
+    this.paths = undefined
+    this.pathTexture = undefined
   }
 
   private frame = (): void => {
@@ -230,6 +242,9 @@ export class GameView {
     this.updateLight()
     for (const region of this.scorch?.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
+    }
+    for (const region of this.paths?.takeChanges() ?? []) {
+      updateGridTexture(this.pathTexture!, region)
     }
     this.updateEntities()
     this.effectsRenderer.group.visible = this.clock.state !== 'stopped'

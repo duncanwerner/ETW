@@ -5,13 +5,16 @@ import type { EntityStore } from '../world/entities.ts'
 import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
+import type { PathMap } from '../world/paths.ts'
 import { History } from './history.ts'
+import { PathPainter } from './path-painter.ts'
 import { Scatterer, type ScatterSettings } from './scatterer.ts'
 import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
 
 export const TOOL_IDS = [
   'select',
   'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
+  'path',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
 /** Tools that change the map under a brush. */
@@ -25,6 +28,10 @@ export interface ToolSettings {
   strength: number
   /** Share of entities that the erase tool removes, above 0 and up to 1. */
   eraseDensity: number
+  /** Whether the path tool removes paths instead of painting them. */
+  removePath: boolean
+  /** Share of the stones of a full path that the path tool lays. */
+  pathDensity: number
 }
 
 /** Size of a ramp being dragged out, in meters. */
@@ -75,6 +82,7 @@ export class TerrainEditor {
   private readonly histories = new WeakMap<Heightmap, History>()
   private sculptor: Sculptor | undefined
   private scatterer: Scatterer | undefined
+  private pathPainter: PathPainter | undefined
   private pointer: THREE.Vector2 | undefined
   private pointerMoved = false
   /** The ground under the pointer. */
@@ -110,13 +118,14 @@ export class TerrainEditor {
   }
 
   /** Switches to another map. Returning to an earlier one brings back its undo history. */
-  setMap(map: { heightmap: Heightmap; entities: EntityStore; ground: GroundGrid }): void {
+  setMap(map: { heightmap: Heightmap; entities: EntityStore; ground: GroundGrid; paths: PathMap }): void {
     this.heightmap = map.heightmap
     this.entities = map.entities
     this.history = this.histories.get(map.heightmap) ?? new History()
     this.histories.set(map.heightmap, this.history)
     this.sculptor = new Sculptor(map.heightmap, this.history)
     this.scatterer = new Scatterer(map, this.history)
+    this.pathPainter = new PathPainter(map.paths, this.history)
     this.stroke = undefined
     this.target = undefined
     this.cancelRamp()
@@ -219,7 +228,7 @@ export class TerrainEditor {
     this.element.setPointerCapture(event.pointerId)
     this.target = start
     const { pointerId } = event
-    const { tool, radius, strength, eraseDensity } = this.settings
+    const { tool, radius, strength, eraseDensity, removePath, pathDensity } = this.settings
     if (tool === 'explode') {
       this.notify.onExplode(start, radius)
     } else if (tool === 'ramp') {
@@ -227,6 +236,7 @@ export class TerrainEditor {
     } else {
       let stroke: Stroke | undefined
       if (tool === 'ignite') stroke = this.startIgniting(radius)
+      else if (tool === 'path') stroke = this.startPath(radius, removePath ? 0 : pathDensity)
       else if (tool === 'scatter' || tool === 'erase') {
         stroke = this.startScattering(tool, radius, eraseDensity)
       } else stroke = this.startSculpting(tool, radius, strength, start)
@@ -263,6 +273,18 @@ export class TerrainEditor {
         return undefined
       },
       end: () => scatterer.endStroke(),
+    }
+  }
+
+  private startPath(radius: number, density: number): Stroke | undefined {
+    const { pathPainter } = this
+    if (!pathPainter) return undefined
+    return {
+      paint: (from, to) => {
+        pathPainter.paint(radius, density, from, to)
+        return undefined
+      },
+      end: () => pathPainter.endStroke(),
     }
   }
 

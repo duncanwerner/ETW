@@ -1,5 +1,6 @@
 import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
+import { PathMap } from './paths.ts'
 
 /** Decides whether the sun passes through the south or the north at noon. */
 export type Hemisphere = 'northern' | 'southern'
@@ -10,6 +11,7 @@ export const DEFAULT_HEMISPHERE: Hemisphere = 'southern'
 export interface GameMap {
   heightmap: Heightmap
   entities: EntityStore
+  paths: PathMap
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
   /** Missing means DEFAULT_HEMISPHERE. */
@@ -32,19 +34,25 @@ export interface SavedMap {
   hemisphere?: Hemisphere
   /** Missing from maps saved before entities existed. */
   entities?: SavedEntities
+  /** Amounts of a PathMap. Missing if there are no paths. */
+  paths?: Uint8Array<ArrayBuffer>
 }
 
 const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, entities, seed, hemisphere }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, paths, seed, hemisphere }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
     present[i] = heightmap.hasChunk(i % chunksX, Math.floor(i / chunksX)) ? 1 : 0
   }
-  return { format: 1, chunksX, chunksZ, present, raw, seed, hemisphere, entities: entities.toSaved() }
+  return {
+    format: 1, chunksX, chunksZ, present, raw, seed, hemisphere,
+    entities: entities.toSaved(),
+    ...(paths.isEmpty ? {} : { paths: paths.amounts }),
+  }
 }
 
 export function fromSavedMap(saved: SavedMap): GameMap {
@@ -55,12 +63,14 @@ export function fromSavedMap(saved: SavedMap): GameMap {
   const entities = saved.entities
     ? EntityStore.fromSaved(heightmap, saved.entities)
     : new EntityStore(heightmap)
-  return { heightmap, entities, seed, hemisphere }
+  const paths = new PathMap(heightmap)
+  if (saved.paths) paths.load(saved.paths)
+  return { heightmap, entities, paths, seed, hemisphere }
 }
 
 /** Makes a separate copy of a map, so that changing either leaves the other alone. */
 export function copyMap(map: GameMap): GameMap {
-  // Both steps copy whatever can change.
+  // One step or the other copies whatever can change.
   return fromSavedMap(toSavedMap(map))
 }
 

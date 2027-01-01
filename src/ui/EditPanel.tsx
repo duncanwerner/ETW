@@ -10,8 +10,9 @@ import {
   type BrushSettings,
 } from '../settings.ts'
 import { ENTITY_TYPES } from '../world/entity-types.ts'
+import { MIN_PATH_DENSITY } from '../world/paths.ts'
 
-/** In keyboard order: the first is selected with 1, and so on. */
+/** In keyboard order: the first is selected with 1, and so on. The tenth is 0. */
 export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] = [
   { id: 'raise', label: 'Raise' },
   { id: 'lower', label: 'Lower' },
@@ -22,6 +23,7 @@ export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] =
   { id: 'erase', label: 'Erase' },
   { id: 'ignite', label: 'Ignite', gameOnly: true },
   { id: 'explode', label: 'Explode', gameOnly: true },
+  { id: 'path', label: 'Path' },
 ]
 
 /** The shortcut of the select tool, which isn't among the numbered ones. */
@@ -67,7 +69,7 @@ export function EditPanel(props: {
           <Show when={props.inGame || !tool.gameOnly}>
             <button
               type="button"
-              title={`Shortcut: ${index + 1}`}
+              title={`Shortcut: ${(index + 1) % 10}`}
               aria-pressed={props.brush.tool === tool.id ? 'true' : 'false'}
               onClick={() => props.onBrush({ tool: tool.id })}
             >
@@ -147,6 +149,29 @@ export function EditPanel(props: {
           />
           <output>{Math.round(props.scatter.variation * 100)}%</output>
         </label>
+      </Show>
+      <Show when={props.brush.tool === 'path'}>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={props.brush.removePath}
+            onChange={(e) => props.onBrush({ removePath: e.currentTarget.checked })}
+          />
+          Remove path
+        </label>
+        <Show when={!props.brush.removePath}>
+          <label class="slider" title="With fewer stones, the ground shows between them">
+            Density
+            <input
+              type="range"
+              min={MIN_PATH_DENSITY * 100}
+              max={100}
+              value={Math.round(props.brush.pathDensity * 100)}
+              onInput={(e) => props.onBrush({ pathDensity: e.currentTarget.valueAsNumber / 100 })}
+            />
+            <output>{Math.round(props.brush.pathDensity * 100)}%</output>
+          </label>
+        </Show>
       </Show>
       <Show when={props.brush.tool === 'erase'}>
         <label class="slider">

@@ -6,7 +6,7 @@ import { MAX_SEED } from './maps.ts'
 // A map file is gzip data holding one line of JSON (the header), followed by
 // the raw height samples as 16-bit integers. If there are entities, the type
 // index of each follows as 16-bit integers, then one array of 32-bit floats per
-// field. Everything is little-endian. All platforms that run browsers are too,
+// field. If there are paths, one byte per square meter follows. Everything is little-endian. All platforms that run browsers are too,
 // so the numbers are copied as they are.
 
 const FILE_TYPE = 'tower-defense-map'
@@ -24,6 +24,8 @@ interface Header {
   hemisphere?: Hemisphere
   /** Missing from files exported before entities existed. */
   entities?: EntityHeader
+  /** Whether the file has paths. */
+  paths?: boolean
 }
 
 interface EntityHeader {
@@ -34,7 +36,7 @@ interface EntityHeader {
 }
 
 export async function encodeMapFile(map: GameMap): Promise<Blob> {
-  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities } = toSavedMap(map)
+  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths } = toSavedMap(map)
   const header: Header = {
     type: FILE_TYPE,
     format,
@@ -48,9 +50,10 @@ export async function encodeMapFile(map: GameMap): Promise<Blob> {
       types: entities.types,
       fields: Object.keys(entities.fields),
     },
+    paths: paths && true,
   }
   const entityData = entities ? [entities.type, ...Object.values(entities.fields)] : []
-  const content = new Blob([JSON.stringify(header), '\n', raw, ...entityData])
+  const content = new Blob([JSON.stringify(header), '\n', raw, ...entityData, ...(paths ? [paths] : [])])
   return new Response(content.stream().pipeThrough(new CompressionStream('gzip'))).blob()
 }
 
@@ -79,6 +82,8 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
   const samples = (header.chunksX * CHUNK_SIZE + 1) * (header.chunksZ * CHUNK_SIZE + 1)
   const raw = new Uint16Array(take(samples * 2))
   const entities = header.entities && readEntities(header.entities, take)
+  const squares = header.chunksX * CHUNK_SIZE * header.chunksZ * CHUNK_SIZE
+  const paths = header.paths ? new Uint8Array(take(squares)) : undefined
   if (position !== bytes.length) throw new Error('This map file has unexpected data at the end')
   return fromSavedMap({
     format: header.format,
@@ -89,6 +94,7 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
     seed: header.seed,
     hemisphere: header.hemisphere,
     entities,
+    paths,
   })
 }
 
@@ -107,7 +113,7 @@ function readEntities(
 
 function isHeader(value: unknown): value is Header {
   if (typeof value !== 'object' || value === null) return false
-  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities } =
+  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths } =
     value as Record<string, unknown>
   const isSide = (side: unknown): side is number =>
     Number.isInteger(side) && Number(side) >= 1 && Number(side) <= MAX_CHUNKS_PER_SIDE
@@ -119,7 +125,8 @@ function isHeader(value: unknown): value is Header {
     typeof present === 'string' && /^[01]*$/.test(present) && present.length === chunksX * chunksZ &&
     (seed === undefined || isSeed(seed)) &&
     (hemisphere === undefined || hemisphere === 'northern' || hemisphere === 'southern') &&
-    (entities === undefined || isEntityHeader(entities))
+    (entities === undefined || isEntityHeader(entities)) &&
+    (paths === undefined || typeof paths === 'boolean')
   )
 }
 

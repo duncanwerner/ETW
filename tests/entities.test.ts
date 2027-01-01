@@ -111,6 +111,15 @@ test('grass occupies no cells and stops nothing, unlike trees', () => {
   assert.equal(store.canPlace({ type: 'tall grass', x: 31, z: 31 }), false)
 })
 
+test('the old rock path pieces are left out when a map is opened', () => {
+  const store = setup()
+  store.add({ type: 'wide rock path', x: 5, z: 5 })
+  store.add({ type: 'medium rock', x: 30, z: 5 })
+  const copy = EntityStore.fromSaved({ width: 64, depth: 64 }, store.toSaved())
+  assert.deepEqual(copy.types, ['medium rock'])
+  assert.equal(copy.count, 1)
+})
+
 test('saved fields that no longer exist are ignored', () => {
   const store = setup()
   const id = store.add({ type: 'medium rock', x: 5, z: 5 })

@@ -3,6 +3,7 @@ import { entityType } from '../world/entity-types.ts'
 import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
 import { createNoise } from '../world/noise.ts'
+import type { PathMap } from '../world/paths.ts'
 import type { History } from './history.ts'
 import type { Point } from './sculptor.ts'
 
@@ -30,6 +31,7 @@ export class Scatterer {
   private readonly heightmap: Heightmap
   private readonly ground: GroundGrid
   private readonly entities: EntityStore
+  private readonly paths: PathMap
   private readonly history: History
   private readonly random: () => number
   private added = new Map<number, Entity>()
@@ -43,13 +45,14 @@ export class Scatterer {
   private spared = new Set<number>()
 
   constructor(
-    map: { heightmap: Heightmap; ground: GroundGrid; entities: EntityStore },
+    map: { heightmap: Heightmap; ground: GroundGrid; entities: EntityStore; paths: PathMap },
     history: History,
     random: () => number = Math.random,
   ) {
     this.heightmap = map.heightmap
     this.ground = map.ground
     this.entities = map.entities
+    this.paths = map.paths
     this.history = history
     this.skipped = new EntityStore(map.heightmap)
     this.random = random
@@ -139,8 +142,17 @@ export class Scatterer {
     if (height < minHeight) return false
     // Depends only on the position, so going over an area again changes nothing.
     if (height > maxHeight + LIMIT_VARIATION * limitNoise(x / 30, z / 30)) return false
+    if (this.isOnPath(entity)) return false
     return [this.entities, this.skipped].every(
       (store) => store.canPlace(entity) && !hasNeighbor(store, entity, spacing),
+    )
+  }
+
+  /** Whether any of the ground it occupies is path. */
+  private isOnPath({ type, x, z, scale = 1 }: NewEntity): boolean {
+    const reach = entityType(type).footprint * scale
+    return [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].some(
+      ([dx, dz]) => this.paths.isPath(x + dx, z + dz),
     )
   }
 }

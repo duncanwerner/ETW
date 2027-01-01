@@ -2,6 +2,7 @@ import type { ScatterSettings } from './editor/scatterer.ts'
 import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
 import type { ClockSettings } from './game/game-clock.ts'
 import { ENTITY_TYPES } from './world/entity-types.ts'
+import { MIN_PATH_DENSITY } from './world/paths.ts'
 
 /** View state that survives a page refresh, kept in the browser's localStorage. */
 export interface Settings {
@@ -25,6 +26,10 @@ export interface BrushSettings {
   strength: number
   /** Share of entities that the erase tool removes, above 0 and up to 1. */
   eraseDensity: number
+  /** Whether the path tool removes paths instead of painting them. */
+  removePath: boolean
+  /** Share of the stones of a full path that the path tool lays. */
+  pathDensity: number
 }
 
 /** Ground within both limits is shown as usable. */
@@ -105,12 +110,14 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
 
 function isBrush(value: unknown): value is BrushSettings {
   if (typeof value !== 'object' || value === null) return false
-  const { tool, radius, strength, eraseDensity } = value as Record<string, unknown>
+  const { tool, radius, strength, eraseDensity, removePath, pathDensity } = value as Record<string, unknown>
   return (
     (tool === null || TOOL_IDS.includes(tool as Tool)) &&
     typeof radius === 'number' && radius >= MIN_RADIUS && radius <= MAX_RADIUS &&
     typeof strength === 'number' && strength > 0 && strength <= 1 &&
-    isDensity(eraseDensity)
+    isDensity(eraseDensity) &&
+    typeof removePath === 'boolean' &&
+    typeof pathDensity === 'number' && pathDensity >= MIN_PATH_DENSITY && pathDensity <= 1
   )
 }
 

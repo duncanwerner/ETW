@@ -1,4 +1,4 @@
-import { entityType, type EntityType } from './entity-types.ts'
+import { DROPPED_TYPES, entityType, type EntityType } from './entity-types.ts'
 import { CELL_SIZE } from './ground-grid.ts'
 import { unionRegions, type Region } from './heightmap.ts'
 
@@ -250,6 +250,7 @@ export class EntityStore {
   static fromSaved(size: { width: number; depth: number }, saved: SavedEntities): EntityStore {
     const store = new EntityStore(size)
     for (let i = 0; i < saved.type.length; i++) {
+      if (DROPPED_TYPES.includes(saved.types[saved.type[i]])) continue
       const entity: NewEntity = { type: saved.types[saved.type[i]], x: 0, z: 0 }
       for (const name of FIELD_NAMES) {
         const values = saved.fields[name]

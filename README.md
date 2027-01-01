@@ -20,7 +20,7 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 9, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9 and 0, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
@@ -141,7 +141,10 @@ Conventions and decisions:
   combustible. Putting a fire out early would only clear the flag, so that it can burn again.
 - Fire spreads at a rate per second of game time that falls off with distance along a bell curve, so
   the frame rate makes no difference. `src/game/fires.ts` has the numbers to tune.
-- Burnt ground is a layer of its own, with 1m squares, that the terrain's shader reads. It is a
+- Paths are a layer with 1m squares that the terrain's shader paves, with stones it makes up. It stores
+  how densely: where stones are missing, the ground shows. Paths are saved with the map. The
+  scatter tool leaves them free, but painting one doesn't remove trees.
+- Burnt ground is another such layer, that the terrain's shader reads. It is a
   record of what happened, unlike the ground grid, and isn't saved with the map.
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
   things with the same formula that fires spread with. They dig craters into the game's copy of the

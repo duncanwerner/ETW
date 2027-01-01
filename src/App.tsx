@@ -47,7 +47,7 @@ function App() {
 
   const settings = loadSettings({
     showContours: true,
-    brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1 },
+    brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
@@ -211,7 +211,7 @@ function App() {
       return
     }
     const { radius } = settings.brush
-    const tool = TOOLS[Number(key) - 1]
+    const tool = TOOLS[key === '0' ? 9 : Number(key) - 1]
     if (tool) {
       if (!tool.gameOnly || inGame()) updateBrush({ tool: tool.id })
     } else if (key === SELECT_KEY) {
