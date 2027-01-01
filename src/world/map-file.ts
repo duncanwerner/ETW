@@ -2,6 +2,7 @@ import type { SavedEntities } from './entities.ts'
 import { CHUNK_SIZE } from './heightmap.ts'
 import { fromSavedMap, toSavedMap, type GameMap, type Hemisphere } from './map-store.ts'
 import { MAX_SEED } from './maps.ts'
+import type { Unit } from './units.ts'
 
 // A map file is gzip data holding one line of JSON (the header), followed by
 // the raw height samples as 16-bit integers. If there are entities, the type
@@ -26,6 +27,7 @@ interface Header {
   entities?: EntityHeader
   /** Whether the file has paths. */
   paths?: boolean
+  units?: Unit[]
 }
 
 interface EntityHeader {
@@ -36,7 +38,7 @@ interface EntityHeader {
 }
 
 export async function encodeMapFile(map: GameMap): Promise<Blob> {
-  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths } = toSavedMap(map)
+  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths, units } = toSavedMap(map)
   const header: Header = {
     type: FILE_TYPE,
     format,
@@ -51,6 +53,7 @@ export async function encodeMapFile(map: GameMap): Promise<Blob> {
       fields: Object.keys(entities.fields),
     },
     paths: paths && true,
+    units,
   }
   const entityData = entities ? [entities.type, ...Object.values(entities.fields)] : []
   const content = new Blob([JSON.stringify(header), '\n', raw, ...entityData, ...(paths ? [paths] : [])])
@@ -95,6 +98,7 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
     hemisphere: header.hemisphere,
     entities,
     paths,
+    units: header.units,
   })
 }
 
@@ -113,7 +117,7 @@ function readEntities(
 
 function isHeader(value: unknown): value is Header {
   if (typeof value !== 'object' || value === null) return false
-  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths } =
+  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths, units } =
     value as Record<string, unknown>
   const isSide = (side: unknown): side is number =>
     Number.isInteger(side) && Number(side) >= 1 && Number(side) <= MAX_CHUNKS_PER_SIDE
@@ -126,7 +130,17 @@ function isHeader(value: unknown): value is Header {
     (seed === undefined || isSeed(seed)) &&
     (hemisphere === undefined || hemisphere === 'northern' || hemisphere === 'southern') &&
     (entities === undefined || isEntityHeader(entities)) &&
-    (paths === undefined || typeof paths === 'boolean')
+    (paths === undefined || typeof paths === 'boolean') &&
+    (units === undefined || (Array.isArray(units) && units.every(isUnit)))
+  )
+}
+
+function isUnit(value: unknown): value is Unit {
+  if (typeof value !== 'object' || value === null) return false
+  const { type, team, x, z, heading, integrity, status } = value as Record<string, unknown>
+  return (
+    typeof type === 'string' && typeof team === 'string' &&
+    [x, z, heading, integrity, status].every(Number.isFinite)
   )
 }
 

@@ -4,6 +4,7 @@ import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
 import { createNoise } from '../world/noise.ts'
 import type { PathMap } from '../world/paths.ts'
+import type { UnitStore } from '../world/units.ts'
 import type { History } from './history.ts'
 import type { Point } from './sculptor.ts'
 
@@ -32,6 +33,7 @@ export class Scatterer {
   private readonly ground: GroundGrid
   private readonly entities: EntityStore
   private readonly paths: PathMap
+  private readonly units: UnitStore
   private readonly history: History
   private readonly random: () => number
   private added = new Map<number, Entity>()
@@ -45,7 +47,13 @@ export class Scatterer {
   private spared = new Set<number>()
 
   constructor(
-    map: { heightmap: Heightmap; ground: GroundGrid; entities: EntityStore; paths: PathMap },
+    map: {
+      heightmap: Heightmap
+      ground: GroundGrid
+      entities: EntityStore
+      paths: PathMap
+      units: UnitStore
+    },
     history: History,
     random: () => number = Math.random,
   ) {
@@ -53,6 +61,7 @@ export class Scatterer {
     this.ground = map.ground
     this.entities = map.entities
     this.paths = map.paths
+    this.units = map.units
     this.history = history
     this.skipped = new EntityStore(map.heightmap)
     this.random = random
@@ -143,6 +152,8 @@ export class Scatterer {
     // Depends only on the position, so going over an area again changes nothing.
     if (height > maxHeight + LIMIT_VARIATION * limitNoise(x / 30, z / 30)) return false
     if (this.isOnPath(entity)) return false
+    const { footprint } = entityType(entity.type)
+    if (this.units.isBlockedWithin(x, z, footprint * (entity.scale ?? 1))) return false
     return [this.entities, this.skipped].every(
       (store) => store.canPlace(entity) && !hasNeighbor(store, entity, spacing),
     )

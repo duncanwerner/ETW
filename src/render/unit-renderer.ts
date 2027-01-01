@@ -1,0 +1,110 @@
+import * as THREE from 'three'
+import type { Heightmap } from '../world/heightmap.ts'
+import { restOnGround } from '../world/resting.ts'
+import { mediumAt, unitHeight, unitType } from '../world/unit-types.ts'
+import type { Unit, UnitStore } from '../world/units.ts'
+import { lyingRotation } from './lying.ts'
+import { teamColor } from './team-colors.ts'
+import { unitModel } from './unit-models.ts'
+
+const LEVEL = { slopeX: 0, slopeZ: 0 }
+
+interface Batch {
+  mesh: THREE.InstancedMesh
+  /** The id of each instance. */
+  ids: number[]
+}
+
+/** Draws units in one batch per type, in the colors of their teams. */
+export class UnitRenderer {
+  readonly group = new THREE.Group()
+  private readonly heightmap: Heightmap
+  private readonly units: UnitStore
+  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  private readonly batches = new Map<string, Batch>()
+  /** The revision of the units that is drawn, or undefined when the ground changed. */
+  private drawn: number | undefined
+
+  constructor(heightmap: Heightmap, units: UnitStore) {
+    this.heightmap = heightmap
+    this.units = units
+  }
+
+  /** Call when the ground changed. */
+  invalidate(): void {
+    this.drawn = undefined
+  }
+
+  /** Prepares the next frame. */
+  update(): void {
+    if (this.drawn === this.units.revision) return
+    this.drawn = this.units.revision
+    const byType = new Map<string, [number, Readonly<Unit>][]>()
+    for (const type of this.batches.keys()) byType.set(type, [])
+    for (const entry of this.units.entries()) {
+      const others = byType.get(entry[1].type)
+      if (others) others.push(entry)
+      else byType.set(entry[1].type, [entry])
+    }
+    const matrix = new THREE.Matrix4()
+    for (const [type, entries] of byType) {
+      const batch = this.batchFor(type, entries.length)
+      const { mesh } = batch
+      batch.ids = entries.map(([id]) => id)
+      mesh.count = entries.length
+      entries.forEach(([, unit], i) => {
+        mesh.setMatrixAt(i, this.place(unit, matrix))
+        mesh.setColorAt(i, teamColor(unit.team))
+      })
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      mesh.boundingSphere = null // Measured again when it is next needed.
+    }
+  }
+
+  /** Finds the first unit that a ray hits. */
+  pick(raycaster: THREE.Raycaster): { id: number; distance: number } | undefined {
+    let nearest: { id: number; distance: number } | undefined
+    for (const { mesh, ids } of this.batches.values()) {
+      if (mesh.count === 0) continue
+      const hits: THREE.Intersection[] = []
+      mesh.raycast(raycaster, hits)
+      for (const { distance, instanceId } of hits) {
+        if (nearest && nearest.distance <= distance) continue
+        nearest = { id: ids[instanceId!], distance }
+      }
+    }
+    return nearest
+  }
+
+  dispose(): void {
+    for (const { mesh } of this.batches.values()) mesh.dispose()
+    this.material.dispose()
+  }
+
+  private place({ type: name, x, z, heading }: Readonly<Unit>, matrix: THREE.Matrix4): THREE.Matrix4 {
+    const type = unitType(name)
+    const isLying = type.tilts && mediumAt(type, this.heightmap, x, z) === 'land'
+    const resting = isLying ? restOnGround(this.heightmap, x, z, type.footprint) : undefined
+    const y = resting?.y ?? unitHeight(type, this.heightmap, x, z)
+    // Headings go clockwise, and rotations the other way.
+    return matrix.compose(new THREE.Vector3(x, y, z), lyingRotation(-heading, resting ?? LEVEL), new THREE.Vector3(1, 1, 1))
+  }
+
+  private batchFor(type: string, count: number): Batch {
+    const existing = this.batches.get(type)
+    if (existing && existing.mesh.instanceMatrix.count >= count) return existing
+    if (existing) {
+      this.group.remove(existing.mesh)
+      existing.mesh.dispose()
+    }
+    const mesh = new THREE.InstancedMesh(unitModel(type), this.material, Math.max(32, count * 2))
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    mesh.frustumCulled = false
+    mesh.castShadow = mesh.receiveShadow = true
+    const batch: Batch = { mesh, ids: [] }
+    this.batches.set(type, batch)
+    this.group.add(mesh)
+    return batch
+  }
+}

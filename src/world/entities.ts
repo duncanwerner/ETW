@@ -1,3 +1,4 @@
+import { cellsAround, forEachCell } from './cells.ts'
 import { DROPPED_TYPES, entityType, type EntityType } from './entity-types.ts'
 import { CELL_SIZE } from './ground-grid.ts'
 import { unionRegions, type Region } from './heightmap.ts'
@@ -140,7 +141,7 @@ export class EntityStore {
       return this.occupants[Math.floor(z / CELL_SIZE) * this.cellsX + Math.floor(x / CELL_SIZE)] === 0
     }
     let free = true
-    this.forEachCell(x, z, footprint * scale, (cell) => {
+    forEachCell(this, x, z, footprint * scale, (cell) => {
       if (this.occupants[cell] !== 0) free = false
     })
     return free
@@ -167,7 +168,7 @@ export class EntityStore {
     const slot = this.slots.get(id)
     if (!entity || slot === undefined) return undefined
     const footprint = entityType(entity.type).footprint * entity.scale
-    this.forEachCell(entity.x, entity.z, footprint, (cell) => {
+    forEachCell(this, entity.x, entity.z, footprint, (cell) => {
       if (this.occupants[cell] === id) this.occupants[cell] = 0
     })
     this.markChanged(entity.x, entity.z, footprint)
@@ -279,7 +280,7 @@ export class EntityStore {
     const x = this.fields.x[slot]
     const z = this.fields.z[slot]
     const footprint = type.footprint * this.fields.scale[slot]
-    this.forEachCell(x, z, footprint, (cell) => {
+    forEachCell(this, x, z, footprint, (cell) => {
       if (this.occupants[cell] === 0) this.occupants[cell] = id
     })
     const square = this.squareAt(x, z)
@@ -311,33 +312,8 @@ export class EntityStore {
     }
   }
 
-  /** Visits every cell that a circle overlaps, even slightly. */
-  private forEachCell(x: number, z: number, radius: number, visit: (cell: number) => void): void {
-    if (radius <= 0) return
-    const { x0, z0, x1, z1 } = this.cellsAround(x, z, radius)
-    // Distance along one axis from a position to the nearest part of a cell.
-    const gap = (position: number, cell: number) =>
-      Math.max(cell * CELL_SIZE - position, position - (cell + 1) * CELL_SIZE, 0)
-    for (let cz = z0; cz <= z1; cz++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        if (Math.hypot(gap(x, cx), gap(z, cz)) < radius) visit(cz * this.cellsX + cx)
-      }
-    }
-  }
-
-  private cellsAround(x: number, z: number, radius: number): Region {
-    const cell = (position: number, count: number) =>
-      Math.min(Math.max(Math.floor(position / CELL_SIZE), 0), count - 1)
-    return {
-      x0: cell(x - radius, this.cellsX),
-      z0: cell(z - radius, this.cellsZ),
-      x1: cell(x + radius, this.cellsX),
-      z1: cell(z + radius, this.cellsZ),
-    }
-  }
-
   private markChanged(x: number, z: number, radius: number): void {
-    const cells = this.cellsAround(x, z, radius)
+    const cells = cellsAround(this, x, z, radius)
     this.changed = this.changed ? unionRegions(this.changed, cells) : cells
     this.revision++
   }

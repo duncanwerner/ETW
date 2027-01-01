@@ -7,6 +7,7 @@ import { CHUNK_SIZE, type Heightmap, type Region } from '../world/heightmap.ts'
 import { restOnGround } from '../world/resting.ts'
 import { loadEntityModel, type EntityModel } from './entity-models.ts'
 import { setFrustum } from './frustum.ts'
+import { lyingRotation } from './lying.ts'
 
 /** Added to a type's name for its entities that are burned out, which look different. */
 const BURNED = ' (burned)'
@@ -15,7 +16,6 @@ const BURNED = ' (burned)'
 const BASE_RADIUS = 0.42
 /** Ground this far away can tilt something, in meters. */
 const TILT_REACH = 4
-const UP = new THREE.Vector3(0, 1, 0)
 
 interface Chunk {
   /** Transforms of the entities here, 16 numbers each, by type name. */
@@ -168,15 +168,10 @@ export class EntityRenderer {
     const x = fields.x[slot]
     const z = fields.z[slot]
     const scale = fields.scale[slot]
-    const turn = new THREE.Quaternion().setFromAxisAngle(UP, fields.rotation[slot])
-    let y: number
-    if (tilts) {
-      const resting = restOnGround(this.heightmap, x, z, model.size * scale * BASE_RADIUS)
-      y = resting.y
-      const up = new THREE.Vector3(-resting.slopeX, 1, -resting.slopeZ).normalize()
-      turn.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, up))
-    } else y = this.heightmap.heightAt(x, z)
-    return matrix.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(scale, scale, scale))
+    const { y, ...slopes } = tilts
+      ? restOnGround(this.heightmap, x, z, model.size * scale * BASE_RADIUS)
+      : { y: this.heightmap.heightAt(x, z), slopeX: 0, slopeZ: 0 }
+    return matrix.compose(new THREE.Vector3(x, y, z), lyingRotation(fields.rotation[slot], slopes), new THREE.Vector3(scale, scale, scale))
   }
 
   private requestModel(type: string): void {

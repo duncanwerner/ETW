@@ -98,11 +98,12 @@ export class EffectsRenderer {
 
   private updateTrees(map: EffectsMap, dt: number): void {
     const { entities, heightmap } = map
-    const { x, z, burnTime } = entities.fields
+    const { x, z, rotation, scale, burnTime } = entities.fields
     const present = new Set<number>()
     for (let slot = 0; slot < entities.count; slot++) {
       if (burnStage(entities, slot) !== 'partly burned') continue
       const id = entities.idAt(slot)
+      if (!this.trees.get(id)?.isAt(x[slot], z[slot], rotation[slot], scale[slot])) this.removeTree(id)
       const tree = this.trees.get(id) ?? this.addTree(map, slot, id)
       if (!tree) continue
       present.add(id)

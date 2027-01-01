@@ -20,8 +20,11 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 9 and 0, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9 and 0, U for Unit, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
+| Turn a unit | Drag while placing it | |
+| Move what is selected | Drag it with the Select tool | |
+| Remove what is selected | | Delete |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
 Play starts the game clock, and day and night pass with it. The day length sets the speed of the
@@ -31,7 +34,8 @@ start while time passes.
 The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
 and returns to the map as it was. The Ignite and Explode tools are only there during a game.
 
-The Select tool shows the data of the tree or rock you click, which updates during a game. It stays
+The Select tool shows the data of the unit, tree or rock you click, which updates during a game. Some
+of it can be changed there, and dragging the thing itself moves it, where there is room. It stays
 selected while you use other tools, until you press Esc.
 
 The current map is saved in the browser as you work. There is only one, and browsers keep it
@@ -130,6 +134,14 @@ Conventions and decisions:
   grass, or everything else.
 - Rocks tilt with the ground and sink until nothing hangs in the air, while trees and grass stand upright. This
   is worked out from the heights whenever they change, and not stored.
+- Units are what teams have: vehicles, ships, aircraft, and also towers, which are units without any
+  speed. They are apart from entities because they move. The type says what a unit can do, in
+  `src/world/unit-types.ts`, and the unit itself only stores what differs. A type operates on any of
+  land, water and air, with a top speed for each.
+- Values that change for a while, such as the speed on a path, are worked out when needed and never
+  stored, so they can't get stuck.
+- Towers occupy cells and block movement, like rocks. They line up with the grid.
+- A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.
 - Particles are flat sprites that face the camera, moved and sorted on the CPU and drawn in one call.

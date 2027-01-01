@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { EntityStore } from '../src/world/entities.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { PathMap } from '../src/world/paths.ts'
+import { UnitStore } from '../src/world/units.ts'
 import { copyMap, fromSavedMap, toSavedMap } from '../src/world/map-store.ts'
 
 test('a saved map keeps its heights, shape and chunk bounds', () => {
@@ -10,14 +11,18 @@ test('a saved map keeps its heights, shape and chunk bounds', () => {
   map.fill((x, z) => x * 0.5 - z)
   const entities = new EntityStore(map)
   const paths = new PathMap(map)
+  const units = new UnitStore(map)
+  units.add({ type: 'tower', team: 'red', x: 20, z: 80, heading: 1.25, integrity: 0.4 })
+  units.add({ type: 'tank', team: 'blue', x: 31.3, z: 90 })
   paths.paint({ x: 10, z: 70 }, { x: 40, z: 100 }, 3, 1)
   entities.add({ type: 'medium rock', x: 5, z: 6, integrity: 0.5 })
-  const saved = toSavedMap({ heightmap: map, entities, paths, seed: 7, hemisphere: 'northern' })
-  const { heightmap: copy, entities: copied, paths: copiedPaths, seed, hemisphere } = fromSavedMap(structuredClone(saved))
+  const saved = toSavedMap({ heightmap: map, entities, paths, units, seed: 7, hemisphere: 'northern' })
+  const { heightmap: copy, entities: copied, paths: copiedPaths, units: copiedUnits, seed, hemisphere } = fromSavedMap(structuredClone(saved))
   assert.equal(hemisphere, 'northern')
   assert.equal(seed, 7)
   assert.deepEqual(copied.toSaved(), entities.toSaved())
   assert.ok(copiedPaths.isPath(25, 85))
+  assert.deepEqual(copiedUnits.toSaved(), units.toSaved())
   assert.deepEqual(copiedPaths.amounts, paths.amounts)
   assert.deepEqual(copy.raw, map.raw)
   assert.deepEqual(copy.chunkMin, map.chunkMin)
@@ -31,28 +36,31 @@ test('changing a copy of a map leaves the original alone', () => {
   const heightmap = new Heightmap(1, 1, () => true)
   const entities = new EntityStore(heightmap)
   const id = entities.add({ type: 'medium rock', x: 5, z: 6 })
-  const original = { heightmap, entities, paths: new PathMap(heightmap), seed: 7 }
+  const original = { heightmap, entities, paths: new PathMap(heightmap), units: new UnitStore(heightmap), seed: 7 }
+  const unit = original.units.add({ type: 'tank', team: 'red', x: 30, z: 30 })
   const before = structuredClone(toSavedMap(original))
   const copy = copyMap(original)
   assert.deepEqual(toSavedMap(copy), before)
 
   copy.heightmap.fill(() => 20)
   copy.paths.paint({ x: 9, z: 9 }, { x: 9, z: 9 }, 3, 1)
+  for (const [id] of copy.units.entries()) copy.units.set(id, 'integrity', 0.1)
   copy.entities.clear()
   copy.entities.add({ type: 'dead tree', x: 9, z: 9 })
   assert.deepEqual(toSavedMap(original), before)
   assert.ok(entities.has(id))
+  assert.equal(original.units.get(unit)?.integrity, 1)
 })
 
 test('damaged or unknown saves are rejected', () => {
   const heightmap = new Heightmap(1, 1, () => true)
-  const saved = toSavedMap({ heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap) })
+  const saved = toSavedMap({ heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap), units: new UnitStore(heightmap) })
   assert.throws(() => fromSavedMap({ ...saved, raw: new Uint16Array(3) }))
   assert.throws(() => fromSavedMap({ ...saved, format: 2 as 1 }))
 })
 
 test('maps saved before entities existed open without any', () => {
   const heightmap = new Heightmap(1, 1, () => true)
-  const { entities: _, ...old } = toSavedMap({ heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap) })
+  const { entities: _, ...old } = toSavedMap({ heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap), units: new UnitStore(heightmap) })
   assert.equal(fromSavedMap(old).entities.count, 0)
 })

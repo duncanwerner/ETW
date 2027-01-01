@@ -6,6 +6,7 @@ import { EntityStore } from '../src/world/entities.ts'
 import { GroundGrid } from '../src/world/ground-grid.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { PathMap } from '../src/world/paths.ts'
+import { UnitStore } from '../src/world/units.ts'
 
 function setup(height: (x: number, z: number) => number = () => 10) {
   const heightmap = new Heightmap(3, 3, (cx, cz) => cx < 2 || cz < 2)
@@ -16,7 +17,9 @@ function setup(height: (x: number, z: number) => number = () => 10) {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   const ground = new GroundGrid(heightmap)
   const paths = new PathMap(heightmap)
-  return { entities, history, paths, scatterer: new Scatterer({ heightmap, ground, entities, paths }, history, random) }
+  const units = new UnitStore(heightmap)
+  const scatterer = new Scatterer({ heightmap, ground, entities, paths, units }, history, random)
+  return { entities, history, paths, units, scatterer }
 }
 
 const settings = { type: 'common tree', spacing: 6, density: 1, variation: 0.25 }
@@ -156,4 +159,16 @@ test('nothing is scattered onto paths', () => {
   assert.ok(entities.count > 60, `only ${entities.count}`)
   const { x, z } = entities.fields
   for (let i = 0; i < entities.count; i++) assert.ok(!paths.isPath(x[i], z[i]))
+})
+
+test('nothing is scattered onto towers', () => {
+  const { entities, units, scatterer } = setup()
+  for (let x = 60; x <= 120; x += 6) {
+    for (let z = 60; z <= 120; z += 6) units.add({ type: 'tower', team: 'red', x, z })
+  }
+  for (const type of ['common tree', 'tall grass']) fill(scatterer, type)
+  assert.ok(entities.count > 20, `only ${entities.count}`)
+  for (let cell = 0; cell < entities.occupants.length; cell++) {
+    assert.ok(!(entities.isBlocked(cell) && units.isBlocked(cell)))
+  }
 })

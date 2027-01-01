@@ -1,19 +1,32 @@
 import * as THREE from 'three'
 import type { Entity, EntityStore } from '../world/entities.ts'
+import type { Unit, UnitStore } from '../world/units.ts'
 
 /** Pointer movement in pixels that makes a click a drag. */
 const DRAG_DISTANCE = 5
 
-export type SelectedEntity = Entity & { id: number }
+export type SelectedEntity = Entity & { kind: 'entity'; id: number }
+export type SelectedUnit = Unit & { kind: 'unit'; id: number }
+export type Selected = SelectedEntity | SelectedUnit
+/** Says which one is selected. Ids of entities and units are unrelated. */
+export type SelectedId = Pick<Selected, 'kind' | 'id'>
 
 export interface SelectionEvents {
-  /** Returns the id of the entity that a ray from the camera hits first. */
-  pick: (raycaster: THREE.Raycaster) => number | undefined
-  /** Another entity was selected or none, or the selected one changed. */
-  onChange: (entity: SelectedEntity | undefined) => void
+  /** Returns the entity or unit that a ray from the camera hits first. */
+  pick: (raycaster: THREE.Raycaster) => SelectedId | undefined
+  /** Returns where a ray from the camera hits the ground. */
+  findGround: (raycaster: THREE.Raycaster) => { x: number; z: number } | undefined
+  /** What is selected is dragged to a position on the ground. */
+  onMove: (which: SelectedId, to: { x: number; z: number }) => void
+  onMoveEnd: () => void
+  /** Another one was selected or none, or the selected one changed. */
+  onChange: (selected: Selected | undefined) => void
 }
 
-/** The entity that was clicked with the select tool. It stays selected with other tools. */
+/**
+ * The entity or unit that was clicked with the select tool. It stays selected with
+ * other tools. Dragging it moves it, and dragging from anywhere else the camera.
+ */
 export class Selection {
   /** Whether clicks select. */
   enabled = false
@@ -21,44 +34,69 @@ export class Selection {
   private readonly camera: THREE.Camera
   private readonly notify: SelectionEvents
   private readonly events = new AbortController()
-  private entities: EntityStore | undefined
-  private selected: SelectedEntity | undefined
-  /** The revision of the entities that the selected one was read at. */
+  private map: { entities: EntityStore; units: UnitStore } | undefined
+  private selected: Selected | undefined
+  /** The revision of the map's entities and units that the selected one was read at. */
   private revision = 0
-  private pressed: { pointerId: number; x: number; y: number } | undefined
+  private pressed:
+    | {
+        pointerId: number
+        x: number
+        y: number
+        /** Set if the press was on what is selected. */
+        grabbed?: { which: SelectedId; offsetX: number; offsetZ: number; isMoving: boolean }
+      }
+    | undefined
 
   constructor(element: HTMLElement, camera: THREE.Camera, notify: SelectionEvents) {
     this.element = element
     this.camera = camera
     this.notify = notify
     const { signal } = this.events
-    element.addEventListener('pointerdown', this.onPointerDown, { signal })
+    // Capturing, to come before the camera and keep it from moving too.
+    element.addEventListener('pointerdown', this.onPointerDown, { signal, capture: true })
+    element.addEventListener('pointermove', this.onPointerMove, { signal })
     element.addEventListener('pointerup', this.onPointerUp, { signal })
-    element.addEventListener('pointercancel', () => (this.pressed = undefined), { signal })
+    element.addEventListener('pointercancel', this.release, { signal })
   }
 
-  get entity(): SelectedEntity | undefined {
+  get current(): Selected | undefined {
     return this.selected
   }
 
-  /** Selects the same entity in another copy of the map, if it is there. */
-  setMap(entities: EntityStore): void {
+  /** Selects the same one in another copy of the map, if it is there. */
+  setMap(map: { entities: EntityStore; units: UnitStore }): void {
     const { selected } = this
-    this.entities = entities
-    this.select(selected && entities.findMatch(selected))
+    this.map = map
+    this.pressed = undefined
+    const id = selected?.kind === 'unit' ? map.units.findMatch(selected) : selected && map.entities.findMatch(selected)
+    this.select(selected && id !== undefined ? { kind: selected.kind, id } : undefined)
   }
 
-  select(id: number | undefined): void {
-    const entity = id === undefined ? undefined : this.entities?.get(id)
-    if (!entity && !this.selected) return
-    this.selected = entity && { ...entity, id: id! }
-    this.revision = this.entities?.revision ?? 0
+  select(which: SelectedId | undefined): void {
+    const selected = which && this.read(which)
+    if (!selected && !this.selected) return
+    this.selected = selected
+    this.revision = this.mapRevision
     this.notify.onChange(this.selected)
   }
 
-  /** Call every frame, to notice changes to the entity. */
+  /** Call every frame, to notice changes to what is selected. */
   update(): void {
-    if (this.selected && this.entities?.revision !== this.revision) this.select(this.selected.id)
+    if (this.selected && this.mapRevision !== this.revision) this.select(this.selected)
+  }
+
+  private get mapRevision(): number {
+    return this.map ? this.map.entities.revision + this.map.units.revision : 0
+  }
+
+  private read({ kind, id }: SelectedId): Selected | undefined {
+    if (kind === 'unit') {
+      const unit = this.map?.units.get(id)
+      return unit && { ...unit, kind, id }
+    }
+    const entity = this.map?.entities.get(id)
+    return entity && { ...entity, kind, id }
   }
 
   dispose(): void {
@@ -69,14 +107,50 @@ export class Selection {
     // Dragging with Alt rotates the camera instead.
     if (!this.enabled || event.button !== 0 || event.altKey) return
     this.pressed = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+    const { selected } = this
+    if (!selected) return
+    const raycaster = this.rayAt(event)
+    const hit = this.notify.pick(raycaster)
+    const ground = this.notify.findGround(raycaster)
+    if (!ground || hit?.kind !== selected.kind || hit.id !== selected.id) return
+    event.stopImmediatePropagation()
+    event.preventDefault()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    this.element.setPointerCapture(event.pointerId)
+    // Kept while dragging, so that it doesn't jump to the pointer.
+    this.pressed.grabbed = {
+      which: { kind: selected.kind, id: selected.id },
+      offsetX: selected.x - ground.x,
+      offsetZ: selected.z - ground.z,
+      isMoving: false,
+    }
+  }
+
+  private onPointerMove = (event: PointerEvent): void => {
+    const { pressed } = this
+    const grabbed = pressed?.grabbed
+    if (!grabbed || pressed?.pointerId !== event.pointerId) return
+    grabbed.isMoving ||= Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_DISTANCE
+    const ground = grabbed.isMoving && this.notify.findGround(this.rayAt(event))
+    if (ground) this.notify.onMove(grabbed.which, { x: ground.x + grabbed.offsetX, z: ground.z + grabbed.offsetZ })
+  }
+
+  private release = (): void => {
+    const wasMoving = this.pressed?.grabbed?.isMoving
+    this.pressed = undefined
+    if (wasMoving) this.notify.onMoveEnd()
   }
 
   private onPointerUp = (event: PointerEvent): void => {
     const { pressed } = this
     if (pressed?.pointerId !== event.pointerId) return
-    this.pressed = undefined
-    if (!this.enabled) return
+    this.release()
+    if (!this.enabled || pressed.grabbed?.isMoving) return
     if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_DISTANCE) return
+    this.select(this.notify.pick(this.rayAt(event)))
+  }
+
+  private rayAt(event: PointerEvent): THREE.Raycaster {
     const rect = this.element.getBoundingClientRect()
     const pointer = new THREE.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -84,6 +158,6 @@ export class Selection {
     )
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(pointer, this.camera)
-    this.select(this.notify.pick(raycaster))
+    return raycaster
   }
 }

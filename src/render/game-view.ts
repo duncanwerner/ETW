@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
-import { Selection, type SelectedEntity } from '../editor/selection.ts'
+import { Selection, type Selected, type SelectedId } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
 import { Craters } from '../game/craters.ts'
 import { explode } from '../game/explosions.ts'
@@ -10,6 +10,9 @@ import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import type { PathMap } from '../world/paths.ts'
+import type { PlacementProblem } from '../world/unit-placement.ts'
+import { unitType } from '../world/unit-types.ts'
+import type { UnitStore } from '../world/units.ts'
 import { raycastGround } from '../world/raycast.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
@@ -23,6 +26,7 @@ import { SelectionRing } from './selection-ring.ts'
 import { Sea } from './sea.ts'
 import { SunShadow } from './sun-shadow.ts'
 import { Terrain } from './terrain.ts'
+import { UnitRenderer } from './unit-renderer.ts'
 
 export interface GameViewEvents {
   onStats: (stats: RenderStats) => void
@@ -32,8 +36,10 @@ export interface GameViewEvents {
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
   onRamp: (size: RampSize | undefined) => void
-  /** Another entity was selected or none, or the selected one changed. */
-  onSelect: (entity: SelectedEntity | undefined) => void
+  /** Why something can't be placed or moved under the pointer, or undefined if it can. */
+  onPlacement: (problem: PlacementProblem | undefined) => void
+  /** Something else was selected or nothing, or what is selected changed. */
+  onSelect: (selected: Selected | undefined) => void
 }
 
 export interface RenderStats {
@@ -73,6 +79,8 @@ export class GameView {
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
+  private units: UnitStore | undefined
+  private unitRenderer: UnitRenderer | undefined
   private fires: Fires | undefined
   private craters: Craters | undefined
   private entityRenderer: EntityRenderer | undefined
@@ -109,10 +117,14 @@ export class GameView {
       onChange: this.updateGround,
       onEdit: events.onEdit,
       onRamp: events.onRamp,
+      onPlacement: events.onPlacement,
       onExplode: this.explode,
     })
     this.selection = new Selection(canvas, this.rtsCamera.camera, {
       pick: this.pick,
+      findGround: ({ ray }) => this.heightmap && raycastGround(this.heightmap, ray.origin, ray.direction),
+      onMove: (which, to) => this.editor.move(which, to),
+      onMoveEnd: () => this.editor.finishAdjusting(),
       onChange: events.onSelect,
     })
     this.resizeObserver = new ResizeObserver(() => {
@@ -130,16 +142,20 @@ export class GameView {
   }
 
   /** Shows a map, from the given camera position or else its center. */
-  setMap({ heightmap, entities, paths, hemisphere = DEFAULT_HEMISPHERE }: GameMap, camera?: CameraState): void {
+  setMap(map: GameMap, camera?: CameraState): void {
     this.removeMap()
+    const { heightmap, entities, paths, units, hemisphere = DEFAULT_HEMISPHERE } = map
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     this.ground = new GroundGrid(heightmap)
-    this.groundOverlay.setMap(this.ground, entities)
-    entities.takeChanges() // Everything so far is about to be drawn anyway.
+    this.groundOverlay.setMap(this.ground, entities, units)
+    // Everything so far is about to be drawn anyway.
+    entities.takeChanges()
+    units.takeChanges()
     this.heightmap = heightmap
     this.hemisphere = hemisphere
     this.entities = entities
+    this.units = units
     this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
@@ -148,6 +164,7 @@ export class GameView {
     paths.takeChanges() // The new texture has them already.
     this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
+    this.unitRenderer = new UnitRenderer(heightmap, units)
     this.effectsRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(
       heightmap,
@@ -157,10 +174,10 @@ export class GameView {
     )
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
-    this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group)
+    this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group, this.unitRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
-    this.editor.setMap({ heightmap, entities, paths, ground: this.ground })
-    this.selection.setMap(entities)
+    this.editor.setMap({ ...map, ground: this.ground })
+    this.selection.setMap(map)
   }
 
   /** Gives the left button a tool. Without one, or to select, dragging pans the camera. */
@@ -205,9 +222,10 @@ export class GameView {
       this.scene.remove(part.mesh)
       part.dispose()
     }
-    if (this.entityRenderer) {
-      this.scene.remove(this.entityRenderer.group)
-      this.entityRenderer.dispose()
+    for (const renderer of [this.entityRenderer, this.unitRenderer]) {
+      if (!renderer) continue
+      this.scene.remove(renderer.group)
+      renderer.dispose()
     }
     this.effectsRenderer.setMap(undefined)
     this.heightTexture?.dispose()
@@ -215,6 +233,8 @@ export class GameView {
     this.pathTexture?.dispose()
     this.entityRenderer = undefined
     this.entities = undefined
+    this.units = undefined
+    this.unitRenderer = undefined
     this.fires = undefined
     this.ground = undefined
     this.heightmap = undefined
@@ -271,11 +291,11 @@ export class GameView {
   }
 
   private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {
-    const { entities, scorch, craters } = this
-    if (!entities || !scorch || !craters) return
+    const { entities, units, scorch, craters } = this
+    if (!entities || !units || !scorch || !craters) return
     // First, to start from the ground as it was.
     this.effectsRenderer.explode(x, z, radius)
-    const changed = explode({ entities, scorch, craters }, { x, z }, radius)
+    const changed = explode({ entities, units, scorch, craters }, { x, z }, radius)
     if (changed) this.updateGround(changed)
   }
 
@@ -285,44 +305,60 @@ export class GameView {
     if (this.ground) this.groundOverlay.updateGround(this.ground.update(region))
     // Samples are 1m apart, so the region is also an area in meters.
     this.entityRenderer?.invalidate(region)
+    this.unitRenderer?.invalidate()
   }
 
-  /** Finds what was clicked. Entities behind a hill don't count. */
-  private pick = (raycaster: THREE.Raycaster): number | undefined => {
-    const { heightmap, entities, entityRenderer } = this
-    if (!heightmap || !entities || !entityRenderer) return undefined
+  /** Finds what was clicked. Things behind a hill don't count. */
+  private pick = (raycaster: THREE.Raycaster): SelectedId | undefined => {
+    const { heightmap, entities, units, entityRenderer, unitRenderer } = this
+    if (!heightmap || !entities || !units || !entityRenderer || !unitRenderer) return undefined
     const { origin, direction } = raycaster.ray
     const ground = raycastGround(heightmap, origin, direction)
-    const hit = entityRenderer.pick(raycaster)
+    const unit = unitRenderer.pick(raycaster)
+    const entity = entityRenderer.pick(raycaster)
+    const isUnit = unit !== undefined && (!entity || unit.distance <= entity.distance)
+    const hit = isUnit ? unit : entity
     // The ground is found less precisely far away.
-    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) return hit.id
-    if (!ground) return undefined
-    const distanceTo = (id: number) => {
-      const { x, z } = entities.get(id)!
-      return Math.hypot(x - ground.x, z - ground.z)
+    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) {
+      return { kind: isUnit ? 'unit' : 'entity', id: hit.id }
     }
-    return entities
-      .findWithin(ground.x, ground.z, PICK_DISTANCE)
-      .sort((a, b) => distanceTo(a) - distanceTo(b))[0]
+    if (!ground) return undefined
+    let nearest: SelectedId | undefined
+    let nearestDistance = PICK_DISTANCE
+    const consider = (which: SelectedId, { x, z }: { x: number; z: number }) => {
+      const distance = Math.hypot(x - ground.x, z - ground.z)
+      if (distance > nearestDistance) return
+      nearest = which
+      nearestDistance = distance
+    }
+    for (const id of entities.findWithin(ground.x, ground.z, PICK_DISTANCE)) {
+      consider({ kind: 'entity', id }, entities.get(id)!)
+    }
+    for (const [id, unit] of units.entries()) {
+      if (!unitType(unit.type).operatesOn.air) consider({ kind: 'unit', id }, unit)
+    }
+    return nearest
   }
 
   private updateSelection(): void {
     this.selection.update()
-    const { entity } = this.selection
-    const model = entity && this.entityRenderer?.modelOf(entity.type)
-    if (!entity || !model || !this.heightmap) {
-      this.selectionRing.hide()
-      return
-    }
-    const { min, max } = model.geometry.boundingBox!
-    const reach = Math.max(-min.x, max.x, -min.z, max.z) * entity.scale
-    this.selectionRing.show(this.heightmap, entity, reach, this.rtsCamera.camera)
+    const { current } = this.selection
+    const reach = current && this.reachOf(current)
+    if (!current || !reach || !this.heightmap) this.selectionRing.hide()
+    else this.selectionRing.show(this.heightmap, current, reach, this.rtsCamera.camera)
+  }
+
+  /** Radius of the ring around something selected, or undefined while its model is loading. */
+  private reachOf(selected: Selected): number | undefined {
+    if (selected.kind === 'unit') return unitType(selected.type).footprint * 1.4
+    const box = this.entityRenderer?.modelOf(selected.type)?.geometry.boundingBox
+    return box ? Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) * selected.scale : undefined
   }
 
   private updateEntities(): void {
     const cells = this.entities?.takeChanges()
     if (cells) {
-      this.groundOverlay.updateEntities(cells)
+      this.groundOverlay.updateBlocked(cells)
       this.entityRenderer?.invalidate({
         x0: cells.x0 * CELL_SIZE,
         z0: cells.z0 * CELL_SIZE,
@@ -331,6 +367,9 @@ export class GameView {
       })
     }
     this.entityRenderer?.update(this.rtsCamera.camera, this.sunShadow.camera)
+    const towers = this.units?.takeChanges()
+    if (towers) this.groundOverlay.updateBlocked(towers)
+    this.unitRenderer?.update()
   }
 
   private reportStats(now: number): void {

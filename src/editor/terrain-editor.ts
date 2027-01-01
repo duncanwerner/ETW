@@ -5,16 +5,21 @@ import type { EntityStore } from '../world/entities.ts'
 import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
-import type { PathMap } from '../world/paths.ts'
+import type { GameMap } from '../world/map-store.ts'
+import { placementPoint, type PlacementProblem } from '../world/unit-placement.ts'
+import { unitType } from '../world/unit-types.ts'
+import { Adjuster, type EntityChange, type UnitChange } from './adjuster.ts'
 import { History } from './history.ts'
 import { PathPainter } from './path-painter.ts'
 import { Scatterer, type ScatterSettings } from './scatterer.ts'
 import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
+import type { SelectedId } from './selection.ts'
+import { UnitPlacer, type UnitSettings } from './unit-placer.ts'
 
 export const TOOL_IDS = [
   'select',
   'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
-  'path',
+  'path', 'unit',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
 /** Tools that change the map under a brush. */
@@ -51,6 +56,8 @@ export interface EditorEvents {
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
   onRamp: (size: RampSize | undefined) => void
+  /** Why something can't be placed or moved under the pointer, or undefined if it can. */
+  onPlacement: (problem: PlacementProblem | undefined) => void
   /** The explode tool was used at a place, with a radius in meters. */
   onExplode: (at: Point, radius: number) => void
 }
@@ -60,6 +67,8 @@ interface Stroke {
   /** Applies the tool along a line. Returns the height samples that changed. */
   paint: (from: Point, to: Point, dt: number) => Region | undefined
   end: () => void
+  /** Where to keep the outline, if it doesn't follow the pointer. */
+  at?: Point
 }
 
 /** Turns left-button dragging on the canvas into edits to the map. */
@@ -68,6 +77,8 @@ export class TerrainEditor {
   settings: ToolSettings | undefined
   /** What the scatter tool places. */
   scatter: ScatterSettings | undefined
+  /** What the unit tool places. */
+  unit: UnitSettings | undefined
   readonly outline = new BrushOutline()
   private readonly element: HTMLElement
   private readonly camera: THREE.Camera
@@ -83,6 +94,12 @@ export class TerrainEditor {
   private sculptor: Sculptor | undefined
   private scatterer: Scatterer | undefined
   private pathPainter: PathPainter | undefined
+  private unitPlacer: UnitPlacer | undefined
+  private adjuster: Adjuster | undefined
+  /** Why what is being adjusted can't go where it should. */
+  private adjustProblem: PlacementProblem | undefined
+  /** The last one that was reported. */
+  private placementProblem: PlacementProblem | undefined
   private pointer: THREE.Vector2 | undefined
   private pointerMoved = false
   /** The ground under the pointer. */
@@ -104,9 +121,9 @@ export class TerrainEditor {
     element.addEventListener('pointerleave', () => (this.pointer = undefined), { signal })
   }
 
-  /** Whether the pointer is being dragged with a tool. */
+  /** Whether a change is in progress, such as a stroke. */
   get isEditing(): boolean {
-    return this.stroke !== undefined || this.ramp !== undefined
+    return this.stroke !== undefined || this.ramp !== undefined || this.adjuster?.isActive === true
   }
 
   get canUndo(): boolean {
@@ -118,7 +135,7 @@ export class TerrainEditor {
   }
 
   /** Switches to another map. Returning to an earlier one brings back its undo history. */
-  setMap(map: { heightmap: Heightmap; entities: EntityStore; ground: GroundGrid; paths: PathMap }): void {
+  setMap(map: GameMap & { ground: GroundGrid }): void {
     this.heightmap = map.heightmap
     this.entities = map.entities
     this.history = this.histories.get(map.heightmap) ?? new History()
@@ -126,6 +143,9 @@ export class TerrainEditor {
     this.sculptor = new Sculptor(map.heightmap, this.history)
     this.scatterer = new Scatterer(map, this.history)
     this.pathPainter = new PathPainter(map, this.history)
+    this.unitPlacer = new UnitPlacer(map, this.history)
+    this.adjuster = new Adjuster(map, this.history)
+    this.adjustProblem = undefined
     this.stroke = undefined
     this.target = undefined
     this.cancelRamp()
@@ -137,6 +157,29 @@ export class TerrainEditor {
     this.ramp = undefined
     this.notify.onRamp(undefined)
     return true
+  }
+
+  /** Removes an entity or unit, which can be undone. */
+  remove(which: SelectedId): void {
+    if (this.stroke || this.ramp) return
+    if (this.adjuster?.remove(which)) this.notify.onEdit()
+  }
+
+  /** Moves an entity or unit, if there is room. Call finishAdjusting() at the end. */
+  move(which: SelectedId, to: Point): void {
+    this.adjustProblem = this.adjuster?.move(which, to)
+  }
+
+  /** Changes values of an entity or unit. Call finishAdjusting() at the end. */
+  adjust(which: SelectedId, change: EntityChange | UnitChange): void {
+    this.adjustProblem = this.adjuster?.change(which, change)
+  }
+
+  /** Makes what was moved or adjusted undoable. */
+  finishAdjusting(): void {
+    this.adjustProblem = undefined
+    this.adjuster?.finish()
+    this.notify.onEdit()
   }
 
   undo(): void {
@@ -158,19 +201,36 @@ export class TerrainEditor {
     this.pointerMoved = false
 
     if (this.stroke) this.paint(dt)
+    this.checkPlacement()
 
     if (this.ramp) {
       this.stretchRamp(this.ramp)
       this.outline.show(this.ramp.from, this.ramp.to, this.ramp.radius)
       return
     }
-    const radius = this.stroke?.radius ?? this.settings?.radius
-    if (radius && this.target) this.outline.show(this.target, this.target, radius)
+    const { stroke, settings, unit } = this
+    let radius = stroke?.radius ?? settings?.radius
+    let at = stroke?.at ?? this.target
+    if (!stroke && at && settings?.tool === 'unit' && unit) {
+      radius = unitType(unit.type).footprint
+      at = placementPoint(unit.type, at)
+    }
+    if (radius && at) this.outline.show(at, at, radius)
     else this.outline.hide()
   }
 
   dispose(): void {
     this.events.abort()
+  }
+
+  /** Says ahead of a click whether a unit can go where the pointer is, or why something can't be moved. */
+  private checkPlacement(): void {
+    const { stroke, settings, unit, target, unitPlacer } = this
+    const isPlacing = !stroke && settings?.tool === 'unit' && unit && target
+    const problem = isPlacing ? unitPlacer?.problemAt(unit, target) : this.adjustProblem
+    if (problem === this.placementProblem) return
+    this.placementProblem = problem
+    this.notify.onPlacement(problem)
   }
 
   private paint(dt: number): void {
@@ -234,13 +294,14 @@ export class TerrainEditor {
     } else if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }
     } else {
-      let stroke: Stroke | undefined
+      let stroke: (Stroke & { radius?: number }) | undefined
       if (tool === 'ignite') stroke = this.startIgniting(radius)
+      else if (tool === 'unit') stroke = this.startPlacing(start)
       else if (tool === 'path') stroke = this.startPath(radius, removePath ? 0 : pathDensity)
       else if (tool === 'scatter' || tool === 'erase') {
         stroke = this.startScattering(tool, radius, eraseDensity)
       } else stroke = this.startSculpting(tool, radius, strength, start)
-      if (stroke) this.stroke = { ...stroke, pointerId, radius, painted: false }
+      if (stroke) this.stroke = { radius, ...stroke, pointerId, painted: false }
     }
   }
 
@@ -273,6 +334,22 @@ export class TerrainEditor {
         return undefined
       },
       end: () => scatterer.endStroke(),
+    }
+  }
+
+  /** Places a unit at once. Dragging on turns it toward the pointer. */
+  private startPlacing(start: Point): (Stroke & { radius: number }) | undefined {
+    const { unitPlacer, unit } = this
+    const at = unit && unitPlacer?.place(unit, start)
+    if (!at || !unitPlacer) return undefined
+    return {
+      at,
+      radius: unitType(unit.type).footprint,
+      paint: (_, to) => {
+        unitPlacer.turn(to)
+        return undefined
+      },
+      end: () => unitPlacer.finish(),
     }
   }
 

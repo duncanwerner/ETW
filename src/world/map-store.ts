@@ -1,6 +1,7 @@
 import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 import { PathMap } from './paths.ts'
+import { UnitStore, type Unit } from './units.ts'
 
 /** Decides whether the sun passes through the south or the north at noon. */
 export type Hemisphere = 'northern' | 'southern'
@@ -12,6 +13,7 @@ export interface GameMap {
   heightmap: Heightmap
   entities: EntityStore
   paths: PathMap
+  units: UnitStore
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
   /** Missing means DEFAULT_HEMISPHERE. */
@@ -36,13 +38,15 @@ export interface SavedMap {
   entities?: SavedEntities
   /** Amounts of a PathMap. Missing if there are no paths. */
   paths?: Uint8Array<ArrayBuffer>
+  /** Missing if there are none. */
+  units?: Unit[]
 }
 
 const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, entities, paths, seed, hemisphere }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, paths, units, seed, hemisphere }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
@@ -52,6 +56,7 @@ export function toSavedMap({ heightmap, entities, paths, seed, hemisphere }: Gam
     format: 1, chunksX, chunksZ, present, raw, seed, hemisphere,
     entities: entities.toSaved(),
     ...(paths.isEmpty ? {} : { paths: paths.amounts }),
+    ...(units.count ? { units: units.toSaved() } : {}),
   }
 }
 
@@ -65,7 +70,8 @@ export function fromSavedMap(saved: SavedMap): GameMap {
     : new EntityStore(heightmap)
   const paths = new PathMap(heightmap)
   if (saved.paths) paths.load(saved.paths)
-  return { heightmap, entities, paths, seed, hemisphere }
+  const units = UnitStore.fromSaved(heightmap, saved.units ?? [])
+  return { heightmap, entities, paths, units, seed, hemisphere }
 }
 
 /** Makes a separate copy of a map, so that changing either leaves the other alone. */

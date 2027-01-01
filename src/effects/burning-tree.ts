@@ -112,6 +112,12 @@ export class BurningTree {
     this.show(this.burn.age + dt * this.pace, dt, wind)
   }
 
+  /** Whether this still shows a tree with these values, or it was moved or turned since. */
+  isAt(x: number, z: number, rotation: number, scale: number): boolean {
+    const { position, rotation: turned, scale: size } = this.object
+    return position.x === x && position.z === z && turned.y === rotation && size.x === scale
+  }
+
   /** Moves the tree up or down with the ground under it. */
   setGround(y: number): void {
     if (y === this.effect.y) return

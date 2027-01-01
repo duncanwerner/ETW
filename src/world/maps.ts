@@ -3,6 +3,7 @@ import { CHUNK_SIZE, Heightmap } from './heightmap.ts'
 import type { GameMap } from './map-store.ts'
 import { createNoise } from './noise.ts'
 import { PathMap } from './paths.ts'
+import { UnitStore } from './units.ts'
 
 export interface MapShape {
   name: string
@@ -41,7 +42,7 @@ export function generateMap(shape: MapShape, seed: number): GameMap {
     }
     return height
   })
-  return { heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap), seed }
+  return { ...emptyMap(heightmap), seed }
 }
 
 /** Builds a small, level map for trying things out, at a height in meters. */
@@ -49,5 +50,15 @@ export function createFlatMap(elevation: number): GameMap {
   const side = FLAT_MAP_SIZE / CHUNK_SIZE
   const heightmap = new Heightmap(side, side, () => true)
   heightmap.fill(() => elevation)
-  return { heightmap, entities: new EntityStore(heightmap), paths: new PathMap(heightmap) }
+  return emptyMap(heightmap)
+}
+
+/** A map with nothing on the ground. */
+export function emptyMap(heightmap: Heightmap): GameMap {
+  return {
+    heightmap,
+    entities: new EntityStore(heightmap),
+    paths: new PathMap(heightmap),
+    units: new UnitStore(heightmap),
+  }
 }

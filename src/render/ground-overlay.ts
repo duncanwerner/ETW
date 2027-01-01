@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import type { OverlaySettings } from '../settings.ts'
 import type { EntityStore } from '../world/entities.ts'
+import type { UnitStore } from '../world/units.ts'
 import { CELL_SIZE, SLOPE_STEP, type GroundGrid } from '../world/ground-grid.ts'
 import { HEIGHT_STEP, MIN_HEIGHT, SEA_LEVEL, type Region } from '../world/heightmap.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 
 /** Colors the ground by comparing each grid cell with adjustable limits. */
 export class GroundOverlay {
-  private entities: EntityStore | undefined
+  private map: { entities: EntityStore; units: UnitStore } | undefined
   /** For each cell, 1 if something in it stops units, otherwise 0. */
   private blocked = new Uint8Array()
   readonly uniforms = {
@@ -27,12 +28,12 @@ export class GroundOverlay {
     this.uniforms.overlayMaxDepth.value = maxDepth
   }
 
-  setMap(grid: GroundGrid, entities: EntityStore): void {
+  setMap(grid: GroundGrid, entities: EntityStore, units: UnitStore): void {
     this.dispose()
     const { cellsX, cellsZ } = grid
     this.uniforms.cellSlopes.value = createGridTexture(grid.slopes, cellsX, cellsZ)
     this.uniforms.cellLowest.value = createGridTexture(grid.lowest, cellsX, cellsZ)
-    this.entities = entities
+    this.map = { entities, units }
     this.blocked = new Uint8Array(cellsX * cellsZ)
     this.measureBlocked({ x0: 0, z0: 0, x1: cellsX - 1, z1: cellsZ - 1 })
     this.uniforms.cellBlocked.value = createGridTexture(this.blocked, cellsX, cellsZ)
@@ -45,8 +46,8 @@ export class GroundOverlay {
     if (cellLowest.value) updateGridTexture(cellLowest.value, cells)
   }
 
-  /** Uploads cells where entities came or went. */
-  updateEntities(cells: Region): void {
+  /** Uploads cells where entities or towers came or went. */
+  updateBlocked(cells: Region): void {
     const { cellBlocked } = this.uniforms
     if (!cellBlocked.value) return
     this.measureBlocked(cells)
@@ -54,11 +55,12 @@ export class GroundOverlay {
   }
 
   private measureBlocked({ x0, z0, x1, z1 }: Region): void {
-    const { entities, blocked } = this
-    if (!entities) return
+    const { map, blocked } = this
+    if (!map) return
+    const { entities, units } = map
     for (let z = z0; z <= z1; z++) {
       for (let cell = z * entities.cellsX + x0; cell <= z * entities.cellsX + x1; cell++) {
-        blocked[cell] = entities.isBlocked(cell) ? 1 : 0
+        blocked[cell] = entities.isBlocked(cell) || units.isBlocked(cell) ? 1 : 0
       }
     }
   }

@@ -1,14 +1,17 @@
 import type { ScatterSettings } from './editor/scatterer.ts'
 import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
+import type { UnitSettings } from './editor/unit-placer.ts'
 import type { ClockSettings } from './game/game-clock.ts'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { MIN_PATH_DENSITY } from './world/paths.ts'
+import { UNIT_TYPES } from './world/unit-types.ts'
 
 /** View state that survives a page refresh, kept in the browser's localStorage. */
 export interface Settings {
   showContours: boolean
   brush: BrushSettings
   scatter: ScatterSettings
+  unit: UnitSettings
   overlay: OverlaySettings
   time: ClockSettings
   /** Keeps the sun where it is when a game starts, while time passes. */
@@ -96,11 +99,13 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
   const { showContours, overlay, time, lockSun, camera, ...rest } = saved as Record<string, unknown>
   // Settings saved by earlier versions lack the newer fields of these.
   const brush = { ...defaults.brush, ...(rest.brush as object | undefined) }
+  const unit = { ...defaults.unit, ...(rest.unit as object | undefined) }
   const scatter = { ...defaults.scatter, ...(rest.scatter as object | undefined) }
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     brush: isBrush(brush) ? brush : defaults.brush,
     scatter: isScatter(scatter) ? scatter : defaults.scatter,
+    unit: isUnit(unit) ? unit : defaults.unit,
     overlay: isOverlay(overlay) ? overlay : defaults.overlay,
     time: isTime(time) ? time : defaults.time,
     lockSun: typeof lockSun === 'boolean' ? lockSun : defaults.lockSun,
@@ -134,6 +139,12 @@ function isScatter(value: unknown): value is ScatterSettings {
     isDensity(density) &&
     typeof variation === 'number' && variation >= 0 && variation <= MAX_VARIATION
   )
+}
+
+function isUnit(value: unknown): value is UnitSettings {
+  if (typeof value !== 'object' || value === null) return false
+  const { type, team } = value as Record<string, unknown>
+  return UNIT_TYPES.some(({ name }) => name === type) && typeof team === 'string' && team !== ''
 }
 
 function isOverlay(value: unknown): value is OverlaySettings {

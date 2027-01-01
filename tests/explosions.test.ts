@@ -6,16 +6,21 @@ import { burnStage } from '../src/world/burning.ts'
 import { EntityStore } from '../src/world/entities.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { ScorchMap } from '../src/world/scorch.ts'
+import { UnitStore } from '../src/world/units.ts'
 
 const size = { width: 128, depth: 128 }
 const center = { x: 60, z: 60 }
 
-function blast(things: { type: string; distance: number; integrity?: number }[], random = () => 0.999) {
+function blast(
+  things: { type: string; distance: number; integrity?: number }[],
+  random = () => 0.999,
+  units = new UnitStore(size),
+) {
   const entities = new EntityStore(size)
   const scorch = new ScorchMap(size)
   const ids = things.map(({ distance, ...entity }) => entities.add({ ...entity, x: 60 + distance, z: 60 }))
   const craters = new Craters(new Heightmap(2, 2, () => true))
-  explode({ entities, scorch, craters }, center, 20, random)
+  explode({ entities, units, scorch, craters }, center, 20, random)
   return { entities, scorch, things: ids.map((id) => entities.get(id)) }
 }
 
@@ -62,4 +67,17 @@ test('the ground is burnt black in the middle', () => {
   const { scorch } = blast([])
   assert.equal(scorch.at(60, 60), 1)
   assert.equal(scorch.at(75, 60), 0)
+})
+
+test('units are damaged too, except those flying high above', () => {
+  const units = new UnitStore(size)
+  const add = (type: string, distance: number) => units.add({ type, team: 'red', x: 60 + distance, z: 60 })
+  const infantry = add('infantry', 2)
+  const tower = add('tower', -4)
+  const aircraft = add('aircraft', 0)
+  blast([], undefined, units)
+  assert.equal(units.get(infantry), undefined)
+  const { integrity } = units.get(tower)!
+  assert.ok(integrity > 0.4 && integrity < 0.9, `${integrity}`)
+  assert.equal(units.get(aircraft)?.integrity, 1)
 })

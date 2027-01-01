@@ -10,26 +10,34 @@ import {
   MIN_SPACING,
   type BrushSettings,
 } from '../settings.ts'
+import type { UnitSettings } from '../editor/unit-placer.ts'
+import { TEAM_COLORS } from '../render/team-colors.ts'
 import { ENTITY_TYPES } from '../world/entity-types.ts'
 import { MIN_PATH_DENSITY } from '../world/paths.ts'
+import type { PlacementProblem } from '../world/unit-placement.ts'
+import { UNIT_TYPES } from '../world/unit-types.ts'
 
-/** In keyboard order: the first is selected with 1, and so on. The tenth is 0. */
-export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] = [
-  { id: 'raise', label: 'Raise' },
-  { id: 'lower', label: 'Lower' },
-  { id: 'smooth', label: 'Smooth' },
-  { id: 'flatten', label: 'Flatten' },
-  { id: 'ramp', label: 'Ramp' },
-  { id: 'scatter', label: 'Scatter' },
-  { id: 'erase', label: 'Erase' },
-  { id: 'ignite', label: 'Ignite', gameOnly: true },
-  { id: 'explode', label: 'Explode', gameOnly: true },
-  { id: 'path', label: 'Path' },
+const TEAMS = Object.keys(TEAM_COLORS)
+
+export const TOOLS: readonly { id: Tool; label: string; key: string; gameOnly?: boolean }[] = [
+  { id: 'raise', label: 'Raise', key: '1' },
+  { id: 'lower', label: 'Lower', key: '2' },
+  { id: 'smooth', label: 'Smooth', key: '3' },
+  { id: 'flatten', label: 'Flatten', key: '4' },
+  { id: 'ramp', label: 'Ramp', key: '5' },
+  { id: 'scatter', label: 'Scatter', key: '6' },
+  { id: 'erase', label: 'Erase', key: '7' },
+  { id: 'ignite', label: 'Ignite', key: '8', gameOnly: true },
+  { id: 'explode', label: 'Explode', key: '9', gameOnly: true },
+  { id: 'path', label: 'Path', key: '0' },
+  { id: 'unit', label: 'Unit', key: 'u' },
 ]
 
 /** The shortcut of the select tool, which isn't among the numbered ones. */
 export const SELECT_KEY = 'v'
 
+/** Tools without a brush. */
+const SIZELESS_TOOLS: readonly Tool[] = ['select', 'unit']
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
 const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
@@ -39,11 +47,17 @@ export function EditPanel(props: {
   /** Shows the tools that only work during a game. */
   inGame: boolean
   scatter: ScatterSettings
+  unit: UnitSettings
+  /** Whether the select tool has something to move. */
+  hasSelection: boolean
+  /** Why a unit, or what is being moved, can't go where the pointer is. */
+  placementProblem: PlacementProblem | undefined
   ramp: RampSize | undefined
   canUndo: boolean
   canRedo: boolean
   onBrush: (change: Partial<BrushSettings>) => void
   onScatter: (change: Partial<ScatterSettings>) => void
+  onUnit: (change: Partial<UnitSettings>) => void
   onUndo: () => void
   onRedo: () => void
 }) {
@@ -66,11 +80,11 @@ export function EditPanel(props: {
         >
           Select
         </button>
-        {TOOLS.map((tool, index) => (
+        {TOOLS.map((tool) => (
           <Show when={props.inGame || !tool.gameOnly}>
             <button
               type="button"
-              title={`Shortcut: ${(index + 1) % 10}`}
+              title={`Shortcut: ${tool.key.toUpperCase()}`}
               aria-pressed={props.brush.tool === tool.id ? 'true' : 'false'}
               onClick={() => props.onBrush({ tool: tool.id })}
             >
@@ -79,7 +93,7 @@ export function EditPanel(props: {
           </Show>
         ))}
       </div>
-      <Show when={props.brush.tool !== null && props.brush.tool !== 'select'}>
+      <Show when={props.brush.tool !== null && !SIZELESS_TOOLS.includes(props.brush.tool)}>
         <label class="slider">
           Size
           <input
@@ -96,7 +110,7 @@ export function EditPanel(props: {
         <p class="hint">Turn: right-drag, {ALT_KEY}-drag, or Q E R F</p>
       </Show>
       <Show when={props.brush.tool === 'select'}>
-        <p class="hint">Click to select, drag to move</p>
+        <p class="hint">{selectHint(props.placementProblem, props.hasSelection)}</p>
       </Show>
       <Show when={props.brush.tool === 'ramp'}>
         <p class="hint">
@@ -150,6 +164,37 @@ export function EditPanel(props: {
           />
           <output>{Math.round(props.scatter.variation * 100)}%</output>
         </label>
+      </Show>
+      <Show when={props.brush.tool === 'unit'}>
+        <label class="slider">
+          Type
+          <select
+            onChange={(e) => {
+              props.onUnit({ type: UNIT_TYPES[e.currentTarget.selectedIndex].name })
+              e.currentTarget.blur() // Gives the keyboard back to the camera.
+            }}
+          >
+            {UNIT_TYPES.map(({ name }) => (
+              <option selected={name === props.unit.type}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <label class="slider">
+          Team
+          <select
+            onChange={(e) => {
+              props.onUnit({ team: TEAMS[e.currentTarget.selectedIndex] })
+              e.currentTarget.blur()
+            }}
+          >
+            {TEAMS.map((team) => (
+              <option selected={team === props.unit.team}>{team}</option>
+            ))}
+          </select>
+        </label>
+        <p class="hint">
+          {props.placementProblem ? `Can't go here: ${props.placementProblem}` : 'Click to place, drag to turn'}
+        </p>
       </Show>
       <Show when={props.brush.tool === 'path'}>
         <label class="toggle">
@@ -211,6 +256,11 @@ export function EditPanel(props: {
       </div>
     </section>
   )
+}
+
+function selectHint(problem: PlacementProblem | undefined, hasSelection: boolean): string {
+  if (problem) return `Can't go here: ${problem}`
+  return hasSelection ? 'Drag what is selected to move it' : 'Click to select'
 }
 
 function describeRamp({ length, rise }: RampSize): string {

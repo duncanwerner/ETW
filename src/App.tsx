@@ -1,7 +1,9 @@
 import { createSignal, onSettled, Show } from 'solid-js'
+import type { EntityChange, UnitChange } from './editor/adjuster.ts'
 import type { ScatterSettings } from './editor/scatterer.ts'
-import type { SelectedEntity } from './editor/selection.ts'
+import type { Selected } from './editor/selection.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
+import type { UnitSettings } from './editor/unit-placer.ts'
 import { USUAL_DAY_MINUTES, type ClockSettings, type ClockState } from './game/game-clock.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
 import {
@@ -23,10 +25,13 @@ import { PlayControls } from './ui/PlayControls.tsx'
 import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { TimePanel } from './ui/TimePanel.tsx'
+import { UnitPanel } from './ui/UnitPanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
 import { copyMap, DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.ts'
 import { generateMap, MAP_SHAPES } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
+import type { PlacementProblem } from './world/unit-placement.ts'
+import { UNIT_TYPES } from './world/unit-types.ts'
 
 const SAVE_INTERVAL_MS = 1000
 
@@ -41,7 +46,8 @@ function App() {
   const [map, setMap] = createSignal<OpenMap>()
   const [hemisphere, setHemisphere] = createSignal<Hemisphere>(DEFAULT_HEMISPHERE)
   const [ramp, setRamp] = createSignal<RampSize>()
-  const [selected, setSelected] = createSignal<SelectedEntity>()
+  const [selected, setSelected] = createSignal<Selected>()
+  const [placementProblem, setPlacementProblem] = createSignal<PlacementProblem>()
   const [error, setError] = createSignal<string>()
   const [history, setHistory] = createSignal({ canUndo: false, canRedo: false })
 
@@ -49,15 +55,25 @@ function App() {
     showContours: true,
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
+    unit: { type: UNIT_TYPES[0].name, team: 'blue' },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
     lockSun: false,
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
+  const [unit, setUnit] = createSignal<UnitSettings>(settings.unit)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
   const [time, setTime] = createSignal<ClockSettings>(settings.time)
   const [clockState, setClockState] = createSignal<ClockState>('stopped')
+  const selectedEntity = () => {
+    const current = selected()
+    return current?.kind === 'entity' ? current : undefined
+  }
+  const selectedUnit = () => {
+    const current = selected()
+    return current?.kind === 'unit' ? current : undefined
+  }
   const inGame = () => clockState() !== 'stopped'
   // These follow the view every frame, unlike the settings above.
   const [hour, setHour] = createSignal(settings.time.hour)
@@ -181,6 +197,24 @@ function App() {
     if (view) view.editor.scatter = settings.scatter
   }
 
+  const updateUnit = (change: Partial<UnitSettings>) => {
+    settings.unit = { ...settings.unit, ...change }
+    setUnit(settings.unit)
+    if (view) view.editor.unit = settings.unit
+  }
+
+  const removeSelected = () => {
+    const selected = view?.selection.current
+    if (selected) view?.editor.remove(selected)
+  }
+
+  const adjustSelected = (change: EntityChange | UnitChange) => {
+    const selected = view?.selection.current
+    if (selected) view?.editor.adjust(selected, change)
+  }
+
+  const finishAdjusting = () => view?.editor.finishAdjusting()
+
   const updateOverlay = (change: Partial<OverlaySettings>) => {
     settings.overlay = { ...settings.overlay, ...change }
     setOverlay(settings.overlay)
@@ -211,14 +245,16 @@ function App() {
       return
     }
     const { radius } = settings.brush
-    const tool = TOOLS[key === '0' ? 9 : Number(key) - 1]
+    const tool = TOOLS.find((tool) => tool.key === key)
     if (tool) {
       if (!tool.gameOnly || inGame()) updateBrush({ tool: tool.id })
     } else if (key === SELECT_KEY) {
       updateBrush({ tool: 'select' })
+    } else if (key === 'delete' || key === 'backspace') {
+      removeSelected()
     } else if (key === 'escape') {
       if (view?.editor.cancelRamp()) return
-      if (view?.selection.entity) view.selection.select(undefined)
+      if (view?.selection.current) view.selection.select(undefined)
       else updateBrush({ tool: null })
     } else if (key === '[') {
       updateBrush({ radius: Math.max(Math.floor(radius / 1.15), MIN_RADIUS) })
@@ -236,6 +272,7 @@ function App() {
         setYaw(yaw)
       },
       onRamp: setRamp,
+      onPlacement: setPlacementProblem,
       onSelect: setSelected,
       onEdit: () => {
         showHistory()
@@ -245,6 +282,7 @@ function App() {
     updateBrush({})
     updateTime({})
     updateScatter({})
+    updateUnit({})
     updateOverlay({})
     view.setContours(settings.showContours)
     view.sunLocked = settings.lockSun
@@ -351,11 +389,15 @@ function App() {
           brush={brush()}
           inGame={inGame()}
           scatter={scatter()}
+          unit={unit()}
+          hasSelection={selected() !== undefined}
+          placementProblem={placementProblem()}
           ramp={ramp()}
           canUndo={history().canUndo}
           canRedo={history().canRedo}
           onBrush={updateBrush}
           onScatter={updateScatter}
+          onUnit={updateUnit}
           onUndo={() => view?.editor.undo()}
           onRedo={() => view?.editor.redo()}
         />
@@ -377,9 +419,26 @@ function App() {
         <Clock hour={hour()} />
         <Compass yaw={yaw()} />
       </div>
-      <Show when={selected()}>
+      <Show when={selectedEntity()}>
         {(entity) => (
-          <EntityPanel entity={entity()} onClose={() => view?.selection.select(undefined)} />
+          <EntityPanel
+            entity={entity()}
+            onAdjust={adjustSelected}
+            onDone={finishAdjusting}
+            onRemove={removeSelected}
+            onClose={() => view?.selection.select(undefined)}
+          />
+        )}
+      </Show>
+      <Show when={selectedUnit()}>
+        {(unit) => (
+          <UnitPanel
+            unit={unit()}
+            onAdjust={adjustSelected}
+            onDone={finishAdjusting}
+            onRemove={removeSelected}
+            onClose={() => view?.selection.select(undefined)}
+          />
         )}
       </Show>
     </>
