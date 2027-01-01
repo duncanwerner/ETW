@@ -20,12 +20,14 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 7, or Esc for Move |
+| Choose a tool | | 1 to 8, or Esc for Move |
 | Brush size | | [ and ] |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
-Play starts the game clock, and day and night pass with it. The game runs on a copy of the map:
-the editing tools still work, but Stop discards their changes and returns to the map as it was.
+Play starts the game clock, and day and night pass with it. The day length sets the speed of the
+whole game, so fires burn faster when days are shorter. The game runs on a copy of the map:
+the editing tools still work, but Stop discards their changes and returns to the map as it was. The Ignite tool, which sets fire to trees,
+is only there during a game.
 
 The current map is saved in the browser as you work. There is only one, and browsers keep it
 separately for each address, so use Export and Import to keep copies or to move a map to another
@@ -102,10 +104,10 @@ done
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
-- `src/game/`: what happens while playing. So far only the clock.
+- `src/game/`: what happens while playing. So far the clock and fires.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
-  Only the effects lab uses them so far.
+  The effects lab shows all of them, and the game uses burning trees.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `tests/`: unit tests for everything that works without a GPU.
 
@@ -123,6 +125,14 @@ Conventions and decisions:
 - Particles are flat sprites that face the camera, moved and sorted on the CPU and drawn in one call.
   Sprite sheets differ in whether their colors are already multiplied by their opacity, which
   `src/effects/sheets.ts` records for each.
+- An entity's status is a set of flags for what is happening to it, such as burning. Its burn time
+  says how far the fire got, and everything about its looks follows from that. Burning out clears
+  the flag and makes the entity no longer combustible. Putting a fire out early would only clear
+  the flag, so that it can burn again.
+- `fire-renderer.ts` draws trees that are partly burned, one by one. `entity-renderer.ts` draws all
+  others in batches, including charred ones.
+- Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
+  shows trees charring without them.
 - Burning trees take their flame positions from the surface of their model, so new models need no
   setup. Parts whose material is named "leaves" burn away, and the rest chars and stays.
 - Maps are saved whole, so changing the generator never alters existing maps.

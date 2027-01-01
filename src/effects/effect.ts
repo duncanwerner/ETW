@@ -122,7 +122,8 @@ export class Effect {
   readonly type: EffectType
   readonly particles: Particle[] = []
   readonly x: number
-  readonly y: number
+  /** Height of the ground, which may change. */
+  y: number
   readonly z: number
   readonly options: EffectOptions
   age = 0

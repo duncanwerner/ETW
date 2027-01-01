@@ -12,7 +12,7 @@ import {
 import { ENTITY_TYPES } from '../world/entity-types.ts'
 
 /** In keyboard order: the first is selected with 1, and so on. */
-export const TOOLS: readonly { id: Tool; label: string }[] = [
+export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] = [
   { id: 'raise', label: 'Raise' },
   { id: 'lower', label: 'Lower' },
   { id: 'smooth', label: 'Smooth' },
@@ -20,6 +20,7 @@ export const TOOLS: readonly { id: Tool; label: string }[] = [
   { id: 'ramp', label: 'Ramp' },
   { id: 'scatter', label: 'Scatter' },
   { id: 'erase', label: 'Erase' },
+  { id: 'ignite', label: 'Ignite', gameOnly: true },
 ]
 
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
@@ -28,6 +29,8 @@ const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
 
 export function EditPanel(props: {
   brush: BrushSettings
+  /** Shows the tools that only work during a game. */
+  inGame: boolean
   scatter: ScatterSettings
   ramp: RampSize | undefined
   canUndo: boolean
@@ -49,14 +52,16 @@ export function EditPanel(props: {
           Move
         </button>
         {TOOLS.map((tool, index) => (
-          <button
-            type="button"
-            title={`Shortcut: ${index + 1}`}
-            aria-pressed={props.brush.tool === tool.id ? 'true' : 'false'}
-            onClick={() => props.onBrush({ tool: tool.id })}
-          >
-            {tool.label}
-          </button>
+          <Show when={props.inGame || !tool.gameOnly}>
+            <button
+              type="button"
+              title={`Shortcut: ${index + 1}`}
+              aria-pressed={props.brush.tool === tool.id ? 'true' : 'false'}
+              onClick={() => props.onBrush({ tool: tool.id })}
+            >
+              {tool.label}
+            </button>
+          </Show>
         ))}
       </div>
       <Show when={props.brush.tool}>

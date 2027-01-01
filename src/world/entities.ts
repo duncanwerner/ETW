@@ -17,9 +17,18 @@ export const ENTITY_FIELDS = {
   strength: 1,
   /** Its condition, from 1 when intact to 0 when destroyed. */
   integrity: 1,
-  /** Whether it can burn: 1 if so, otherwise 0. */
+  /** Whether it can burn: 1 if so, otherwise 0. Burning out sets it to 0. */
   combustible: 0,
+  /** What is happening to it: any of the STATUS flags, added together. */
+  status: 0,
+  /** Seconds that it has burned, at the usual speed. Stays when the fire is out. */
+  burnTime: 0,
 }
+
+/** Each is a separate bit. There is room for 24. */
+export const STATUS = {
+  burning: 1,
+} as const
 
 export type EntityField = keyof typeof ENTITY_FIELDS
 export type Entity = { type: string } & Record<EntityField, number>
@@ -78,6 +87,11 @@ export class EntityStore {
 
   has(id: number): boolean {
     return this.slots.has(id)
+  }
+
+  /** The id of the entity in a slot. */
+  idAt(slot: number): number {
+    return this.ids[slot]
   }
 
   get(id: number): Entity | undefined {
@@ -150,6 +164,11 @@ export class EntityStore {
     const slot = this.slots.get(id)
     if (slot === undefined) return
     this.fields[field][slot] = value
+    if (field === 'burnTime') {
+      // Changes every frame during a fire, and whatever draws fires reads it then.
+      this.revision++
+      return
+    }
     this.markChanged(this.fields.x[slot], this.fields.z[slot], 0)
   }
 

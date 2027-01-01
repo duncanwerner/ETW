@@ -1,9 +1,14 @@
 import * as THREE from 'three'
+import { charredModel } from '../effects/burning-tree.ts'
+import { burnStage } from '../world/burning.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CHUNK_SIZE, type Heightmap, type Region } from '../world/heightmap.ts'
 import { loadEntityModel, type EntityModel } from './entity-models.ts'
 import { setFrustum } from './frustum.ts'
+
+/** Added to a type's name for its entities that are burned out, which look different. */
+const BURNED = ' (burned)'
 
 interface Chunk {
   /** Transforms of the entities here, 16 numbers each, by type name. */
@@ -23,7 +28,10 @@ interface Batch {
   total: number
 }
 
-/** Draws entities in one batch per type, leaving out chunks that are off screen. */
+/**
+ * Draws entities in one batch per type, leaving out chunks that are off screen.
+ * Leaves those that are partly burned to FireRenderer.
+ */
 export class EntityRenderer {
   readonly group = new THREE.Group()
   private readonly heightmap: Heightmap
@@ -48,6 +56,9 @@ export class EntityRenderer {
       casting: false,
     }))
   }
+
+  /** The model of an entity type, or undefined while it is loading. */
+  modelOf = (type: string): EntityModel | undefined => this.models.get(type)
 
   /** Call when entities or the ground changed. Takes an area in meters. */
   invalidate({ x0, z0, x1, z1 }: Region): void {
@@ -103,9 +114,11 @@ export class EntityRenderer {
       const z = fields.z[slot]
       const chunk = this.chunks[this.chunkZ(z) * this.heightmap.chunksX + this.chunkX(x)]
       if (!chunk.dirty) continue
+      const stage = burnStage(this.entities, slot)
+      if (stage === 'partly burned') continue
       const scale = fields.scale[slot]
       const y = this.heightmap.heightAt(x, z)
-      const type = types[typeIndex[slot]]
+      const type = types[typeIndex[slot]] + (stage === 'burned out' ? BURNED : '')
       let matrices = chunk.matrices.get(type)
       if (!matrices) chunk.matrices.set(type, (matrices = []))
       const cos = Math.cos(fields.rotation[slot]) * scale
@@ -125,6 +138,7 @@ export class EntityRenderer {
     this.models.set(type, undefined)
     void loadEntityModel(type).then((model) => {
       this.models.set(type, model)
+      this.models.set(type + BURNED, charredModel(model))
       this.needsRefill = true
     })
   }
@@ -140,6 +154,7 @@ export class EntityRenderer {
         chunks.reduce((sum, { matrices }) => sum + (matrices.get(type)?.length ?? 0) / 16, 0)
       const visibleCount = countIn(visible)
       const total = visibleCount + countIn(casting)
+      if (total === 0 && !this.batches.has(type)) continue
       const batch = this.batchFor(type, model, total)
       const { mesh } = batch
       batch.visible = visibleCount

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { GameClock } from '../src/game/game-clock.ts'
+import { GameClock, USUAL_DAY_MINUTES } from '../src/game/game-clock.ts'
 
 function createClock() {
   const clock = new GameClock()
@@ -21,6 +21,18 @@ test('time passes only while playing', () => {
   clock.play()
   clock.advance(5)
   assert.equal(clock.hour, 22)
+})
+
+test('shorter days speed up the whole game', () => {
+  const clock = createClock()
+  assert.equal(clock.advance(2), 0)
+  clock.play()
+  clock.configure({ hour: 18, dayMinutes: USUAL_DAY_MINUTES })
+  assert.equal(clock.advance(2), 2)
+  clock.configure({ hour: 18, dayMinutes: USUAL_DAY_MINUTES / 2 })
+  assert.equal(clock.advance(2), 4)
+  clock.pause()
+  assert.equal(clock.advance(2), 0)
 })
 
 test('the day increases at midnight', () => {

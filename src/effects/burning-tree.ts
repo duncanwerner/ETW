@@ -3,6 +3,7 @@ import type { EntityModel } from '../render/entity-models.ts'
 import {
   Burn,
   CHARRED,
+  COOLED,
   LEAVES_GONE,
   sampleSurface,
   SPREAD_SPEED,
@@ -21,10 +22,42 @@ export interface BurnOptions extends EffectOptions {
   pace?: number
   /** Seconds until it catches fire. */
   delay?: number
+  /** About the vertical axis, in radians. Random if left out. */
+  rotation?: number
+  /** Picks where it catches fire, from 0 to 1. Random if left out. */
+  ignition?: number
 }
 
 /** Flame positions by model, since working them out takes a while. */
 const pointsOf = new WeakMap<THREE.BufferGeometry, BurnPoint[]>()
+
+/** The parts of each model, by its geometry. */
+const partsByGeometry = new WeakMap<THREE.BufferGeometry, Part[]>()
+/** Models of burned out trees, by the original. */
+const charredModels = new WeakMap<EntityModel, EntityModel>()
+
+/** The values that burning materials read. */
+interface BurnUniforms {
+  burnAge: { value: number }
+  burnIgnition: { value: THREE.Vector3 }
+}
+
+/** What is left of a tree when its fire is over, as a model of its own. */
+export function charredModel(model: EntityModel): EntityModel {
+  let charred = charredModels.get(model)
+  if (!charred) {
+    const wood = partsOf(model).filter(({ isLeaves }) => !isLeaves)
+    const geometry = shareVertices(model.geometry)
+    wood.forEach(({ start, count }, i) => geometry.addGroup(start, count, i))
+    const uniforms: BurnUniforms = {
+      burnAge: { value: 1e4 },
+      burnIgnition: { value: new THREE.Vector3() },
+    }
+    const material = wood.map((part) => burnable(part.material.clone(), false, uniforms, part.material))
+    charredModels.set(model, (charred = { geometry, material }))
+  }
+  return charred
+}
 
 /** A tree that burns down to a charred trunk, which stays. */
 export class BurningTree {
@@ -32,12 +65,11 @@ export class BurningTree {
   readonly effect: Effect
   private readonly burn: Burn
   private readonly pace: number
-  private readonly uniforms = {
+  private readonly uniforms: BurnUniforms = {
     burnAge: { value: 0 },
     burnIgnition: { value: new THREE.Vector3() },
   }
   private readonly materials: THREE.Material[] = []
-  private readonly geometries: THREE.BufferGeometry[] = []
 
   constructor(
     model: EntityModel,
@@ -49,7 +81,7 @@ export class BurningTree {
     const { geometry } = model
     let points = pointsOf.get(geometry)
     if (!points) pointsOf.set(geometry, (points = findPoints(model, random)))
-    this.burn = new Burn(points, random)
+    this.burn = new Burn(points, () => options.ignition ?? random())
     this.pace = options.pace ?? 1
     this.burn.age = -(options.delay ?? 0) * this.pace
     this.uniforms.burnIgnition.value.copy(this.burn.ignition)
@@ -64,7 +96,7 @@ export class BurningTree {
 
     const { object } = this
     object.position.set(position.x, position.y, position.z)
-    object.rotation.y = random() * 2 * Math.PI
+    object.rotation.y = options.rotation ?? random() * 2 * Math.PI
     object.scale.setScalar(options.scale)
     object.updateMatrixWorld()
     const place = new THREE.Vector3()
@@ -73,32 +105,40 @@ export class BurningTree {
       if (!point || !this.burn.isBurning(point, lingers)) return undefined
       return place.set(point.x, point.y, point.z).applyMatrix4(object.matrixWorld)
     }
-    for (const part of partsOf(model)) object.add(this.createMesh(geometry, part))
+    for (const part of partsOf(model)) object.add(this.createMesh(part))
   }
 
   update(dt: number, wind: Wind): void {
-    this.burn.age += dt * this.pace
+    this.show(this.burn.age + dt * this.pace, dt, wind)
+  }
+
+  /** Moves the tree up or down with the ground under it. */
+  setGround(y: number): void {
+    if (y === this.effect.y) return
+    this.effect.y = y
+    this.object.position.y = y
+    this.object.updateMatrixWorld()
+  }
+
+  /** Shows a given time since it caught fire. Flames and smoke move on by dt. */
+  show(age: number, dt: number, wind: Wind): void {
+    this.burn.age = age
     this.uniforms.burnAge.value = this.burn.age
     this.effect.brightness = this.burn.strength
     this.effect.update(dt, wind)
   }
 
   dispose(): void {
-    for (const part of [...this.materials, ...this.geometries]) part.dispose()
+    for (const material of this.materials) material.dispose()
   }
 
-  private createMesh(geometry: THREE.BufferGeometry, part: Part): THREE.Mesh {
-    // Shares the vertices, and draws only this part of them.
-    const own = new THREE.BufferGeometry()
-    for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute)
-    own.setIndex(geometry.getIndex())
-    own.setDrawRange(part.start, part.count)
-    own.boundingSphere = geometry.boundingSphere
-    this.geometries.push(own)
-
-    const mesh = new THREE.Mesh(own, this.burnable(part.material.clone(), part, part.material))
+  private createMesh({ geometry, material, isLeaves }: Part): THREE.Mesh {
+    const mesh = new THREE.Mesh(geometry, burnable(material.clone(), isLeaves, this.uniforms, material))
     mesh.castShadow = mesh.receiveShadow = true
-    if (part.isLeaves) mesh.customDepthMaterial = this.burnable(new THREE.MeshDepthMaterial(), part)
+    if (isLeaves) {
+      mesh.customDepthMaterial = burnable(new THREE.MeshDepthMaterial(), true, this.uniforms)
+      this.materials.push(mesh.customDepthMaterial)
+    }
     // The fire's own light is inside the tree, which would block most of it.
     const unseen = new THREE.MeshDistanceMaterial()
     unseen.onBeforeCompile = (shader) => {
@@ -109,46 +149,60 @@ export class BurningTree {
       )
     }
     unseen.customProgramCacheKey = () => 'unseen'
-    this.materials.push(unseen)
+    this.materials.push(mesh.material as THREE.Material, unseen)
     mesh.customDistanceMaterial = unseen
     return mesh
   }
+}
 
-  /** Makes a material char, or in the case of leaves, burn away. */
-  private burnable<T extends THREE.Material>(material: T, { isLeaves }: Part, original?: THREE.Material): T {
-    const isLit = original !== undefined
-    material.onBeforeCompile = (shader, renderer) => {
-      original?.onBeforeCompile(shader, renderer)
-      Object.assign(shader.uniforms, this.uniforms)
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBurnPosition;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBurnPosition = position;')
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${BURN_FUNCTIONS}`)
-        .replace(
-          '#include <alphatest_fragment>',
-          `#include <alphatest_fragment>
-          ${isLeaves ? BURN_LEAVES : ''}
-          ${isLit ? (isLeaves ? COLOR_LEAVES : COLOR_WOOD) : ''}`,
-        )
-    }
-    material.customProgramCacheKey = () => `burn ${isLeaves} ${isLit}`
-    this.materials.push(material)
-    return material
+/** Makes a material char, or in the case of leaves, burn away. */
+function burnable<T extends THREE.Material>(
+  material: T,
+  isLeaves: boolean,
+  uniforms: BurnUniforms,
+  original?: THREE.Material,
+): T {
+  const isLit = original !== undefined
+  material.onBeforeCompile = (shader, renderer) => {
+    original?.onBeforeCompile(shader, renderer)
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBurnPosition;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBurnPosition = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${BURN_FUNCTIONS}`)
+      .replace(
+        '#include <alphatest_fragment>',
+        `#include <alphatest_fragment>
+        ${isLeaves ? BURN_LEAVES : ''}
+        ${isLit ? (isLeaves ? COLOR_LEAVES : COLOR_WOOD) : ''}`,
+      )
   }
+  material.customProgramCacheKey = () => `burn ${isLeaves} ${isLit}`
+  return material
 }
 
 interface Part {
+  /** Draws only this part. Shares its vertices with the model. */
+  geometry: THREE.BufferGeometry
   start: number
   count: number
   material: THREE.Material
   isLeaves: boolean
 }
 
-function partsOf({ geometry, material }: EntityModel): Part[] {
-  const describe = (start: number, count: number, material: THREE.Material) => ({
-    start, count, material, isLeaves: /leaves/i.test(material.name),
-  })
+function partsOf(model: EntityModel): Part[] {
+  let parts = partsByGeometry.get(model.geometry)
+  if (!parts) partsByGeometry.set(model.geometry, (parts = findParts(model)))
+  return parts
+}
+
+function findParts({ geometry, material }: EntityModel): Part[] {
+  const describe = (start: number, count: number, material: THREE.Material): Part => {
+    const own = shareVertices(geometry)
+    own.setDrawRange(start, count)
+    return { geometry: own, start, count, material, isLeaves: /leaves/i.test(material.name) }
+  }
   if (Array.isArray(material)) {
     return geometry.groups.map(({ start, count, materialIndex = 0 }) =>
       describe(start, count, material[materialIndex]),
@@ -156,6 +210,16 @@ function partsOf({ geometry, material }: EntityModel): Part[] {
   }
   const count = (geometry.getIndex() ?? geometry.getAttribute('position')).count
   return [describe(0, count, material)]
+}
+
+/** Not to be disposed of, since that would take the vertices from the original too. */
+function shareVertices(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const sharing = new THREE.BufferGeometry()
+  for (const [name, attribute] of Object.entries(geometry.attributes)) sharing.setAttribute(name, attribute)
+  sharing.setIndex(geometry.getIndex())
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+  sharing.boundingSphere = geometry.boundingSphere
+  return sharing
 }
 
 function findPoints(model: EntityModel, random: () => number): BurnPoint[] {
@@ -207,6 +271,6 @@ const COLOR_WOOD = /* glsl */ `
   vec3 charcoal = mix(vec3(0.006), vec3(0.03, 0.028, 0.027), grain);
   diffuseColor.rgb = mix(diffuseColor.rgb, charcoal, smoothstep(0.0, ${CHARRED.toFixed(3)}, burnt));
   // Embers, which die down slowly.
-  float heat = smoothstep(1.0, 4.0, burnt) * (1.0 - smoothstep(7.0, 15.0, burnt + grain * 3.0));
+  float heat = smoothstep(1.0, 4.0, burnt) * (1.0 - smoothstep(7.0, ${COOLED.toFixed(3)}, burnt + grain * 3.0));
   totalEmissiveRadiance += vec3(0.9, 0.16, 0.02) * heat * smoothstep(0.55, 1.0, grain);
 `

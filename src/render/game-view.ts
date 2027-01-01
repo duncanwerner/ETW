@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
 import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
+import { updateFires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
@@ -8,6 +9,7 @@ import type { Heightmap } from '../world/heightmap.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
+import { FireRenderer } from './fire-renderer.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
@@ -53,6 +55,7 @@ export class GameView {
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
   private entityRenderer: EntityRenderer | undefined
+  private readonly fireRenderer = new FireRenderer()
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
@@ -77,7 +80,7 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    this.scene.add(this.daylight.direct, this.daylight.ambient)
+    this.scene.add(this.daylight.direct, this.daylight.ambient, this.fireRenderer.group)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -116,6 +119,7 @@ export class GameView {
     this.hemisphere = hemisphere
     this.entities = entities
     this.entityRenderer = new EntityRenderer(heightmap, entities)
+    this.fireRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
@@ -149,6 +153,7 @@ export class GameView {
     this.rtsCamera.dispose()
     this.editor.dispose()
     this.removeMap()
+    this.fireRenderer.dispose()
     this.groundOverlay.dispose()
     this.daylight.direct.dispose()
     this.renderer.dispose()
@@ -164,6 +169,7 @@ export class GameView {
       this.scene.remove(this.entityRenderer.group)
       this.entityRenderer.dispose()
     }
+    this.fireRenderer.setMap(undefined)
     this.heightTexture?.dispose()
     this.entityRenderer = undefined
     this.entities = undefined
@@ -183,9 +189,12 @@ export class GameView {
     this.rtsCamera.followsGround = !this.editor.isEditing
     this.rtsCamera.update(dt)
     this.editor.update(dt)
-    this.clock.advance(dt)
+    const gameSeconds = this.clock.advance(dt)
+    if (this.entities) updateFires(this.entities, gameSeconds)
     this.updateLight()
     this.updateEntities()
+    this.fireRenderer.group.visible = this.clock.state !== 'stopped'
+    this.fireRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)

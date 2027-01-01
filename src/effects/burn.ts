@@ -15,8 +15,15 @@ export const SPREAD_SPEED = 2.2
 export const LEAVES_GONE = [2.2, 5] as const
 /** Seconds after the fire arrives until wood is fully charred. */
 export const CHARRED = 6
+/** Seconds after the fire arrives until the embers in wood are dark. */
+export const COOLED = 15
 /** Seconds that flames last in each part. */
 const FLAMES_LAST = { leaves: 4.2, wood: 9 }
+
+/** Seconds until nothing changes any more, for a tree with this largest dimension in meters. */
+export function burnDuration(size: number): number {
+  return size / SPREAD_SPEED + COOLED
+}
 
 /** Picks points spread evenly over the surface of a model's triangles. */
 export function sampleSurface(

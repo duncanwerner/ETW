@@ -1,15 +1,21 @@
 export type ClockState = 'stopped' | 'playing' | 'paused'
 
+/**
+ * The day length, in real minutes, at which everything in the game happens at
+ * its usual speed. Days half as long make fires, for example, burn twice as fast.
+ */
+export const USUAL_DAY_MINUTES = 10
+
 export interface ClockSettings {
   /** Time of day when a game starts, from 0 up to 24. Shown until then. */
   hour: number
-  /** Real minutes that a full day and night take. */
+  /** Real minutes that a full day and night take. Sets the speed of the whole game. */
   dayMinutes: number
 }
 
 /** Keeps the time in the game, which only passes while playing. */
 export class GameClock {
-  private settings: ClockSettings = { hour: 12, dayMinutes: 10 }
+  private settings: ClockSettings = { hour: 12, dayMinutes: USUAL_DAY_MINUTES }
   private currentState: ClockState = 'stopped'
   /** Hours since midnight before the first day. */
   private hours = this.settings.hour
@@ -49,9 +55,14 @@ export class GameClock {
     this.hours = this.settings.hour
   }
 
-  /** Call every frame with the real time that passed, in seconds. */
-  advance(seconds: number): void {
-    if (this.currentState !== 'playing') return
+  /**
+   * Call every frame with the real time that passed, in seconds. Returns the
+   * seconds of game time to move everything else on by: more when days are
+   * short, and none unless playing.
+   */
+  advance(seconds: number): number {
+    if (this.currentState !== 'playing') return 0
     this.hours += (seconds * 24) / (this.settings.dayMinutes * 60)
+    return (seconds * USUAL_DAY_MINUTES) / this.settings.dayMinutes
   }
 }

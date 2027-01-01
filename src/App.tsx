@@ -1,7 +1,7 @@
 import { createSignal, onSettled, Show } from 'solid-js'
 import type { ScatterSettings } from './editor/scatterer.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
-import type { ClockSettings, ClockState } from './game/game-clock.ts'
+import { USUAL_DAY_MINUTES, type ClockSettings, type ClockState } from './game/game-clock.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
 import {
   loadSettings,
@@ -47,7 +47,7 @@ function App() {
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
-    time: { hour: 14.5, dayMinutes: 10 },
+    time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
@@ -89,6 +89,7 @@ function App() {
     setHemisphere(next.hemisphere)
     view?.clock.stop()
     setClockState('stopped')
+    updateBrush({}) // Puts away tools that are only for games.
     view?.setMap(next, camera)
     showHistory()
     setError(undefined)
@@ -116,6 +117,7 @@ function App() {
     if (!view || !current || view.clock.state === 'stopped') return
     view.clock.stop()
     setClockState(view.clock.state)
+    updateBrush({}) // Puts away tools that are only for games.
     view.setMap(current, view.cameraState)
     showHistory()
   }
@@ -162,6 +164,8 @@ function App() {
 
   const updateBrush = (change: Partial<BrushSettings>) => {
     settings.brush = { ...settings.brush, ...change }
+    const isGameOnly = TOOLS.some(({ id, gameOnly }) => gameOnly && id === settings.brush.tool)
+    if (isGameOnly && view?.clock.state === 'stopped') settings.brush.tool = null
     setBrush(settings.brush)
     const { tool, ...options } = settings.brush
     view?.setTool(tool ? { tool, ...options } : undefined)
@@ -204,8 +208,9 @@ function App() {
     }
     const { radius } = settings.brush
     const tool = TOOLS[Number(key) - 1]
-    if (tool) updateBrush({ tool: tool.id })
-    else if (key === 'escape') {
+    if (tool) {
+      if (!tool.gameOnly || inGame()) updateBrush({ tool: tool.id })
+    } else if (key === 'escape') {
       if (!view?.editor.cancelRamp()) updateBrush({ tool: null })
     } else if (key === '[') {
       updateBrush({ radius: Math.max(Math.floor(radius / 1.15), MIN_RADIUS) })
@@ -321,6 +326,7 @@ function App() {
         <OverlayPanel overlay={overlay()} onChange={updateOverlay} />
         <EditPanel
           brush={brush()}
+          inGame={inGame()}
           scatter={scatter()}
           ramp={ramp()}
           canUndo={history().canUndo}

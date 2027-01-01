@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { BurningTree } from '../effects/burning-tree.ts'
+import { EffectLights, lightOnSmoke } from '../effects/effect-lights.ts'
 import { Effect, type EffectType } from '../effects/effect.ts'
 import { ParticleRenderer } from '../effects/particle-renderer.ts'
 import { loadSheet, type Sheet } from '../effects/sheets.ts'
@@ -37,8 +38,6 @@ export interface StageStats {
 }
 
 const STATS_INTERVAL_MS = 500
-/** Lights cost time on every pixel, so only the brightest effects get one. */
-const MAX_LIGHTS = 4
 /** Time between repeats of an effect that ends. */
 const REPEAT_SECONDS = 3
 /** How much trees differ, as factors of the usual size and speed. */
@@ -57,7 +56,7 @@ export class Stage {
   private readonly controls: OrbitControls
   private readonly daylight = new Daylight()
   private readonly ground: THREE.Mesh
-  private readonly lights = Array.from({ length: MAX_LIGHTS }, () => new THREE.PointLight())
+  private readonly lights = new EffectLights()
   private readonly particles = new ParticleRenderer()
   private readonly observer: ResizeObserver
   private readonly events = new AbortController()
@@ -93,9 +92,9 @@ export class Stage {
       new THREE.MeshLambertMaterial({ color: 0x5d7a3c }),
     )
     this.ground.receiveShadow = true
-    this.scene.add(this.ground, this.particles.mesh, ...this.lights)
+    this.scene.add(this.ground, this.particles.mesh, ...this.lights.lights)
     this.addSun()
-    const { shadow } = this.lights[0]
+    const { shadow } = this.lights.lights[0]
     shadow.mapSize.set(1024, 1024)
     shadow.camera.far = 100
     shadow.normalBias = 0.05
@@ -315,26 +314,11 @@ export class Stage {
     this.daylight.setHour(hour)
     const { direct, ambient, direction } = this.daylight
     direct.position.copy(direction).multiplyScalar(150)
-    // Smoke scatters light, so it has no dark side. Assume half of full sunlight.
-    const light = ambient.color.clone().multiplyScalar(ambient.intensity)
-    light.add(direct.color.clone().multiplyScalar(direct.intensity * 0.5))
-    this.particles.setLight(light.multiplyScalar(1 / Math.PI))
-
-    const brightest = this.running
-      .filter((effect) => effect.lightIntensity > 0)
-      // Ignores the flicker, or lights would jump between fires that are alike.
-      .sort((a, b) => b.steadyLightIntensity - a.steadyLightIntensity)
+    this.particles.setLight(lightOnSmoke(direct, ambient))
     // Shadows from a light in all directions take six more views of the scene,
     // so only the brightest has them.
-    this.lights[0].castShadow = this.settings.lightShadows
-    this.lights.forEach((light, i) => {
-      const effect = brightest[i]
-      light.intensity = effect?.lightIntensity ?? 0
-      if (!effect) return
-      const { color, height } = effect.type.light!
-      light.color.setRGB(...color)
-      light.position.set(effect.x, effect.y + height * effect.options.scale, effect.z)
-    })
+    this.lights.lights[0].castShadow = this.settings.lightShadows
+    this.lights.update(this.running)
   }
 
   private reportStats(now: number): void {
