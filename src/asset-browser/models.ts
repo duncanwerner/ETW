@@ -15,6 +15,20 @@ export interface Model {
   animations: string[]
 }
 
+// Models in a kit may use the same image files. Load each file once, and let all
+// textures made from it share one copy on the GPU.
+THREE.Cache.enabled = true
+const sources = new Map<unknown, THREE.Texture['source']>()
+
+function shareImages(material: THREE.Material): void {
+  for (const value of Object.values(material)) {
+    if (!(value instanceof THREE.Texture)) continue
+    const shared = sources.get(value.image)
+    if (shared) value.source = shared
+    else sources.set(value.image, value.source)
+  }
+}
+
 const loader = new GLTFLoader()
 const models = new Map<string, Promise<Model>>()
 
@@ -36,9 +50,13 @@ async function load(asset: Asset): Promise<Model> {
     if (!(object instanceof THREE.Mesh)) return
     meshes++
     const geometry: THREE.BufferGeometry = object.geometry
+    // The sizes given in the files are not always right.
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
     triangles += (geometry.index ?? geometry.getAttribute('position')).count / 3
     for (const material of [object.material].flat()) {
       materials.add(material)
+      shareImages(material)
       // The Nature Kit marks everything as metal, which would look nearly black.
       if (material instanceof THREE.MeshStandardMaterial) material.metalness = 0
     }
