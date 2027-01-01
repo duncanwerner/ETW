@@ -10,12 +10,15 @@ import { Scatterer, type ScatterSettings } from './scatterer.ts'
 import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
 
 export const TOOL_IDS = [
+  'select',
   'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
+/** Tools that change the map under a brush. */
+export type MapTool = Exclude<Tool, 'select'>
 
 export interface ToolSettings {
-  tool: Tool
+  tool: MapTool
   /** In meters. */
   radius: number
   /** From 0 to 1. Only used by tools that shape the ground gradually. */

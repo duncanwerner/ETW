@@ -1,5 +1,6 @@
 import { createSignal, onSettled, Show } from 'solid-js'
 import type { ScatterSettings } from './editor/scatterer.ts'
+import type { SelectedEntity } from './editor/selection.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
 import { USUAL_DAY_MINUTES, type ClockSettings, type ClockState } from './game/game-clock.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
@@ -14,7 +15,8 @@ import {
 } from './settings.ts'
 import { Clock } from './ui/Clock.tsx'
 import { Compass } from './ui/Compass.tsx'
-import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
+import { EditPanel, SELECT_KEY, TOOLS } from './ui/EditPanel.tsx'
+import { EntityPanel } from './ui/EntityPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
 import { PlayControls } from './ui/PlayControls.tsx'
@@ -39,6 +41,7 @@ function App() {
   const [map, setMap] = createSignal<OpenMap>()
   const [hemisphere, setHemisphere] = createSignal<Hemisphere>(DEFAULT_HEMISPHERE)
   const [ramp, setRamp] = createSignal<RampSize>()
+  const [selected, setSelected] = createSignal<SelectedEntity>()
   const [error, setError] = createSignal<string>()
   const [history, setHistory] = createSignal({ canUndo: false, canRedo: false })
 
@@ -211,8 +214,12 @@ function App() {
     const tool = TOOLS[Number(key) - 1]
     if (tool) {
       if (!tool.gameOnly || inGame()) updateBrush({ tool: tool.id })
+    } else if (key === SELECT_KEY) {
+      updateBrush({ tool: 'select' })
     } else if (key === 'escape') {
-      if (!view?.editor.cancelRamp()) updateBrush({ tool: null })
+      if (view?.editor.cancelRamp()) return
+      if (view?.selection.entity) view.selection.select(undefined)
+      else updateBrush({ tool: null })
     } else if (key === '[') {
       updateBrush({ radius: Math.max(Math.floor(radius / 1.15), MIN_RADIUS) })
     } else if (key === ']') {
@@ -229,6 +236,7 @@ function App() {
         setYaw(yaw)
       },
       onRamp: setRamp,
+      onSelect: setSelected,
       onEdit: () => {
         showHistory()
         autosave()
@@ -369,6 +377,11 @@ function App() {
         <Clock hour={hour()} />
         <Compass yaw={yaw()} />
       </div>
+      <Show when={selected()}>
+        {(entity) => (
+          <EntityPanel entity={entity()} onClose={() => view?.selection.select(undefined)} />
+        )}
+      </Show>
     </>
   )
 }

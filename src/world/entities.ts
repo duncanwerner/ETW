@@ -172,6 +172,15 @@ export class EntityStore {
     this.markChanged(this.fields.x[slot], this.fields.z[slot], 0)
   }
 
+  /** The id of an entity with this type and position, such as the same one in a copy of a map. */
+  findMatch({ type, x, z }: { type: string; x: number; z: number }): number | undefined {
+    for (let slot = 0; slot < this.count; slot++) {
+      if (this.fields.x[slot] !== x || this.fields.z[slot] !== z) continue
+      if (this.types[this.typeIndex[slot]] === type) return this.ids[slot]
+    }
+    return undefined
+  }
+
   /** Ids of the entities centered within a radius of a point. */
   findWithin(x: number, z: number, radius: number): number[] {
     const found: number[] = []

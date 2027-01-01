@@ -70,6 +70,34 @@ export class EntityRenderer {
     this.needsRebuild = true
   }
 
+  /** Finds the first entity that a ray hits. */
+  pick(raycaster: THREE.Raycaster): { id: number; distance: number } | undefined {
+    const { count, types, typeIndex, fields } = this.entities
+    const mesh = new THREE.Mesh()
+    const hits: THREE.Intersection[] = []
+    let nearest: { id: number; distance: number } | undefined
+    for (let slot = 0; slot < count; slot++) {
+      const isBurned = burnStage(this.entities, slot) === 'burned out'
+      const model = this.models.get(types[typeIndex[slot]] + (isBurned ? BURNED : ''))
+      if (!model) continue
+      const x = fields.x[slot]
+      const z = fields.z[slot]
+      const scale = fields.scale[slot]
+      mesh.geometry = model.geometry
+      mesh.material = model.material
+      mesh.matrixWorld
+        .makeRotationY(fields.rotation[slot])
+        .scale(new THREE.Vector3(scale, scale, scale))
+        .setPosition(x, this.heightmap.heightAt(x, z), z)
+      hits.length = 0
+      mesh.raycast(raycaster, hits) // Rules out most by their size first.
+      for (const { distance } of hits) {
+        if (!nearest || distance < nearest.distance) nearest = { id: this.entities.idAt(slot), distance }
+      }
+    }
+    return nearest
+  }
+
   /** Prepares the next frame. Expects the cameras' matrices to be current. */
   update(camera: THREE.Camera, shadowCamera: THREE.Camera): void {
     if (this.needsRebuild) this.rebuild()

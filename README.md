@@ -20,7 +20,7 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 8, or Esc for Move |
+| Choose a tool | | 1 to 8, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
@@ -28,6 +28,9 @@ Play starts the game clock, and day and night pass with it. The day length sets 
 whole game, so fires burn faster when days are shorter. The game runs on a copy of the map:
 the editing tools still work, but Stop discards their changes and returns to the map as it was. The Ignite tool, which sets fire to trees,
 is only there during a game. Lock sun keeps the light as it is at the start while time passes.
+
+The Select tool shows the data of the tree or rock you click, which updates during a game. It stays
+selected while you use other tools, until you press Esc.
 
 The current map is saved in the browser as you work. There is only one, and browsers keep it
 separately for each address, so use Export and Import to keep copies or to move a map to another

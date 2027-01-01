@@ -85,3 +85,16 @@ test('an entity occupies every cell it overlaps', () => {
   assert.equal(cellsAt(12, 12), 4) // On a corner.
   assert.equal(cellsAt(0, 0), 1) // On the corner of the map.
 })
+
+test('an entity can be found again in a copy, where ids differ', () => {
+  const size = { width: 64, depth: 64 }
+  const store = new EntityStore(size)
+  const first = store.add({ type: 'common tree', x: 5.1, z: 5.2 })
+  const id = store.add({ type: 'common tree', x: 20.3, z: 9.7 })
+  store.remove(first)
+  const copy = EntityStore.fromSaved(size, store.toSaved())
+  const found = copy.findMatch(store.get(id)!)
+  assert.ok(found !== undefined && found !== id)
+  assert.deepEqual(copy.get(found), store.get(id))
+  assert.equal(copy.findMatch({ ...store.get(id)!, type: 'dead tree' }), undefined)
+})

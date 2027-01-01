@@ -23,6 +23,9 @@ export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] =
   { id: 'ignite', label: 'Ignite', gameOnly: true },
 ]
 
+/** The shortcut of the select tool, which isn't among the numbered ones. */
+export const SELECT_KEY = 'v'
+
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
 const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
@@ -51,6 +54,14 @@ export function EditPanel(props: {
         >
           Move
         </button>
+        <button
+          type="button"
+          title={`Click an entity to see its data. Shortcut: ${SELECT_KEY.toUpperCase()}`}
+          aria-pressed={props.brush.tool === 'select' ? 'true' : 'false'}
+          onClick={() => props.onBrush({ tool: 'select' })}
+        >
+          Select
+        </button>
         {TOOLS.map((tool, index) => (
           <Show when={props.inGame || !tool.gameOnly}>
             <button
@@ -64,7 +75,7 @@ export function EditPanel(props: {
           </Show>
         ))}
       </div>
-      <Show when={props.brush.tool}>
+      <Show when={props.brush.tool !== null && props.brush.tool !== 'select'}>
         <label class="slider">
           Size
           <input
@@ -79,6 +90,9 @@ export function EditPanel(props: {
       </Show>
       <Show when={props.brush.tool === null}>
         <p class="hint">Turn: right-drag, {ALT_KEY}-drag, or Q E R F</p>
+      </Show>
+      <Show when={props.brush.tool === 'select'}>
+        <p class="hint">Click to select, drag to move</p>
       </Show>
       <Show when={props.brush.tool === 'ramp'}>
         <p class="hint">

@@ -218,6 +218,28 @@ body {
   --swatch: #f6b13c;
 }
 
+.entity-panel {
+  top: 112px;
+  right: 12px;
+  left: auto;
+  width: 184px;
+}
+
+.entity-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.entity-panel h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.entity-panel h2::first-letter {
+  text-transform: uppercase;
+}
+
 .play-controls {
   position: fixed;
   top: 12px;

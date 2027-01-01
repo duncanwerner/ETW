@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
-import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
+import { Selection, type SelectedEntity } from '../editor/selection.ts'
+import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
 import { updateFires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
+import { raycastGround } from '../world/raycast.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
@@ -13,6 +15,7 @@ import { FireRenderer } from './fire-renderer.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
+import { SelectionRing } from './selection-ring.ts'
 import { Sea } from './sea.ts'
 import { SunShadow } from './sun-shadow.ts'
 import { Terrain } from './terrain.ts'
@@ -25,6 +28,8 @@ export interface GameViewEvents {
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
   onRamp: (size: RampSize | undefined) => void
+  /** Another entity was selected or none, or the selected one changed. */
+  onSelect: (entity: SelectedEntity | undefined) => void
 }
 
 export interface RenderStats {
@@ -39,10 +44,13 @@ export interface RenderStats {
 }
 
 const STATS_INTERVAL_MS = 500
+/** Clicking the ground this close to an entity selects it, in meters. Helps with thin trunks. */
+const PICK_DISTANCE = 3
 
 /** Owns the three.js scene and frame loop for one canvas. */
 export class GameView {
   readonly editor: TerrainEditor
+  readonly selection: Selection
   readonly clock = new GameClock()
   /** Keeps the sun where it is when a game starts. */
   sunLocked = false
@@ -58,6 +66,7 @@ export class GameView {
   private entities: EntityStore | undefined
   private entityRenderer: EntityRenderer | undefined
   private readonly fireRenderer = new FireRenderer()
+  private readonly selectionRing = new SelectionRing()
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
@@ -82,7 +91,7 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    this.scene.add(this.daylight.direct, this.daylight.ambient, this.fireRenderer.group)
+    this.scene.add(this.daylight.direct, this.daylight.ambient, this.fireRenderer.group, this.selectionRing.mesh)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -94,6 +103,10 @@ export class GameView {
       },
       onEdit: events.onEdit,
       onRamp: events.onRamp,
+    })
+    this.selection = new Selection(canvas, this.rtsCamera.camera, {
+      pick: this.pick,
+      onChange: events.onSelect,
     })
     this.resizeObserver = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = canvas
@@ -128,12 +141,16 @@ export class GameView {
     this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
     this.editor.setMap({ heightmap, entities, ground: this.ground })
+    this.selection.setMap(entities)
   }
 
-  /** Gives the left button a tool. Without one, it pans the camera. */
-  setTool(settings: ToolSettings | undefined): void {
-    this.editor.settings = settings
-    this.rtsCamera.leftButtonPans = settings === undefined
+  /** Gives the left button a tool. Without one, or to select, dragging pans the camera. */
+  setTool(settings: (Omit<ToolSettings, 'tool'> & { tool: Tool }) | undefined): void {
+    this.selection.enabled = settings?.tool === 'select'
+    const { tool, ...options } = settings ?? {}
+    this.editor.settings =
+      tool && tool !== 'select' ? { ...(options as Omit<ToolSettings, 'tool'>), tool } : undefined
+    this.rtsCamera.leftButtonPans = this.editor.settings === undefined
   }
 
   setOverlay(settings: OverlaySettings): void {
@@ -154,6 +171,8 @@ export class GameView {
     this.resizeObserver.disconnect()
     this.rtsCamera.dispose()
     this.editor.dispose()
+    this.selection.dispose()
+    this.selectionRing.dispose()
     this.removeMap()
     this.fireRenderer.dispose()
     this.groundOverlay.dispose()
@@ -197,6 +216,7 @@ export class GameView {
     this.updateEntities()
     this.fireRenderer.group.visible = this.clock.state !== 'stopped'
     this.fireRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
+    this.updateSelection()
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)
@@ -215,6 +235,38 @@ export class GameView {
     const { camera, state } = this.rtsCamera
     const extent = { width, depth, ...this.heightmap.heightRange() }
     this.sunShadow.update(this.daylight.direction, camera, state.distance, extent)
+  }
+
+  /** Finds what was clicked. Entities behind a hill don't count. */
+  private pick = (raycaster: THREE.Raycaster): number | undefined => {
+    const { heightmap, entities, entityRenderer } = this
+    if (!heightmap || !entities || !entityRenderer) return undefined
+    const { origin, direction } = raycaster.ray
+    const ground = raycastGround(heightmap, origin, direction)
+    const hit = entityRenderer.pick(raycaster)
+    // The ground is found less precisely far away.
+    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) return hit.id
+    if (!ground) return undefined
+    const distanceTo = (id: number) => {
+      const { x, z } = entities.get(id)!
+      return Math.hypot(x - ground.x, z - ground.z)
+    }
+    return entities
+      .findWithin(ground.x, ground.z, PICK_DISTANCE)
+      .sort((a, b) => distanceTo(a) - distanceTo(b))[0]
+  }
+
+  private updateSelection(): void {
+    this.selection.update()
+    const { entity } = this.selection
+    const model = entity && this.entityRenderer?.modelOf(entity.type)
+    if (!entity || !model || !this.heightmap) {
+      this.selectionRing.hide()
+      return
+    }
+    const { min, max } = model.geometry.boundingBox!
+    const reach = Math.max(-min.x, max.x, -min.z, max.z) * entity.scale
+    this.selectionRing.show(this.heightmap, entity, reach, this.rtsCamera.camera)
   }
 
   private updateEntities(): void {
