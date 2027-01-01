@@ -1,10 +1,26 @@
-import { burnDuration } from '../effects/burn.ts'
+import { burnDuration, burnHeat } from '../effects/burn.ts'
 import { isBurning } from '../world/burning.ts'
 import { STATUS, type EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 
-/** How much entities differ in how fast they burn, as factors of the usual speed. */
+/** Each fire burns at a random speed in this range, as a factor of the usual one. */
 const PACES = [0.6, 1.5] as const
+
+/**
+ * How often a tree in full flames would set fire to something right next to it,
+ * in times per second. Raise it for fires that spread more.
+ */
+export const SPREAD_RATE = 0.3
+/**
+ * How far fire jumps, in meters: the standard deviation of a bell curve. With
+ * the rate above, in simulated forests, nearly everything burns with trees 8m
+ * apart, patches burn at 10m, and fires die out at 12m.
+ */
+export const SPREAD_DISTANCE = 7
+/** Beyond this many meters the chance is too small to matter. */
+const REACH = SPREAD_DISTANCE * 3
+/** Seconds of game time between attempts to spread. Doesn't affect how likely it is. */
+const SPREAD_INTERVAL = 0.25
 
 /** Sets fire to everything combustible that is centered within a radius of a line. */
 export function igniteAlong(
@@ -12,37 +28,113 @@ export function igniteAlong(
   radius: number,
   from: { x: number; z: number },
   to: { x: number; z: number },
+  random: () => number = Math.random,
 ): void {
-  const { x, z, combustible, status } = entities.fields
+  const { x, z } = entities.fields
   const lineX = to.x - from.x
   const lineZ = to.z - from.z
   const lengthSquared = lineX * lineX + lineZ * lineZ
   for (let slot = 0; slot < entities.count; slot++) {
-    if (!combustible[slot] || isBurning(entities, slot)) continue
+    if (!canIgnite(entities, slot)) continue
     const dx = x[slot] - from.x
     const dz = z[slot] - from.z
     const along = lengthSquared && Math.min(Math.max((dx * lineX + dz * lineZ) / lengthSquared, 0), 1)
     if (Math.hypot(dx - lineX * along, dz - lineZ * along) > radius) continue
-    entities.set(entities.idAt(slot), 'status', status[slot] | STATUS.burning)
+    ignite(entities, slot, random)
   }
 }
 
-/** Advances all fires by some seconds of game time. */
-export function updateFires(entities: EntityStore, seconds: number): void {
-  if (seconds <= 0) return
-  const { x, z, status, burnTime } = entities.fields
-  for (let slot = 0; slot < entities.count; slot++) {
-    if (!isBurning(entities, slot)) continue
-    const id = entities.idAt(slot)
-    const { size } = entityType(entities.types[entities.typeIndex[slot]]).model
-    const pace = PACES[0] + (PACES[1] - PACES[0]) * variationAt(x[slot], z[slot])
-    const duration = burnDuration(size)
-    const time = burnTime[slot] + seconds * pace
-    entities.set(id, 'burnTime', Math.min(time, duration))
-    if (time < duration) continue
-    entities.set(id, 'status', status[slot] & ~STATUS.burning)
-    entities.set(id, 'combustible', 0)
+/** Advances the fires on a map, and spreads them. */
+export class Fires {
+  private readonly entities: EntityStore
+  private readonly random: () => number
+  private sinceSpread = 0
+
+  constructor(entities: EntityStore, random: () => number = Math.random) {
+    this.entities = entities
+    this.random = random
   }
+
+  /** Takes the seconds of game time that passed. */
+  update(seconds: number): void {
+    if (seconds <= 0) return
+    this.sinceSpread += seconds
+    if (this.sinceSpread >= SPREAD_INTERVAL) {
+      this.spread(this.sinceSpread)
+      this.sinceSpread = 0
+    }
+    this.burn(seconds)
+  }
+
+  private burn(seconds: number): void {
+    const { entities } = this
+    const { status, burnTime, burnPace } = entities.fields
+    for (let slot = 0; slot < entities.count; slot++) {
+      if (!isBurning(entities, slot)) continue
+      const id = entities.idAt(slot)
+      const duration = burnDuration(sizeOf(entities, slot))
+      const time = burnTime[slot] + seconds * burnPace[slot]
+      entities.set(id, 'burnTime', Math.min(time, duration))
+      if (time < duration) continue
+      entities.set(id, 'status', status[slot] & ~STATUS.burning)
+      entities.set(id, 'combustible', 0)
+    }
+  }
+
+  private spread(seconds: number): void {
+    const { entities, random } = this
+    const { x, z, burnTime } = entities.fields
+    const sources: { slot: number; heat: number }[] = []
+    for (let slot = 0; slot < entities.count; slot++) {
+      if (!isBurning(entities, slot)) continue
+      const heat = burnHeat(sizeOf(entities, slot), burnTime[slot])
+      if (heat > 0) sources.push({ slot, heat })
+    }
+    if (sources.length === 0) return
+
+    // What can catch fire, by squares as wide as the reach, so that each fire
+    // only has to look at the squares around it.
+    const columns = Math.ceil((entities.cellsX * 2) / REACH) + 2
+    const squareAt = (x: number, z: number) => (Math.floor(z / REACH) + 1) * columns + Math.floor(x / REACH) + 1
+    const squares = new Map<number, number[]>()
+    for (let slot = 0; slot < entities.count; slot++) {
+      if (!canIgnite(entities, slot)) continue
+      const square = squareAt(x[slot], z[slot])
+      const others = squares.get(square)
+      if (others) others.push(slot)
+      else squares.set(square, [slot])
+    }
+
+    for (const { slot, heat } of sources) {
+      const center = squareAt(x[slot], z[slot])
+      for (const row of [-columns, 0, columns]) {
+        for (const column of [-1, 0, 1]) {
+          for (const other of squares.get(center + row + column) ?? []) {
+            const distance = Math.hypot(x[other] - x[slot], z[other] - z[slot])
+            if (distance > REACH || isBurning(entities, other)) continue
+            const closeness = Math.exp(-(distance ** 2) / (2 * SPREAD_DISTANCE ** 2))
+            // The chance that something with this rate happens at least once.
+            const chance = 1 - Math.exp(-SPREAD_RATE * heat * closeness * seconds)
+            if (random() < chance) ignite(entities, other, random)
+          }
+        }
+      }
+    }
+  }
+}
+
+function canIgnite(entities: EntityStore, slot: number): boolean {
+  return entities.fields.combustible[slot] !== 0 && !isBurning(entities, slot)
+}
+
+function ignite(entities: EntityStore, slot: number, random: () => number): void {
+  const id = entities.idAt(slot)
+  entities.set(id, 'burnPace', PACES[0] + (PACES[1] - PACES[0]) * random())
+  entities.set(id, 'status', entities.fields.status[slot] | STATUS.burning)
+}
+
+function sizeOf(entities: EntityStore, slot: number): number {
+  return entityType(entities.types[entities.typeIndex[slot]]).model.size
 }
 
 /** A number from 0 to 1 that looks random, and is always the same for a position. */

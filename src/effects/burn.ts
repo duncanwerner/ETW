@@ -25,6 +25,16 @@ export function burnDuration(size: number): number {
   return size / SPREAD_SPEED + COOLED
 }
 
+/**
+ * How fiercely a tree burns as a whole, from 0 to 1. Rises while the fire moves
+ * through it, and falls as the flames go out. Embers don't count.
+ */
+export function burnHeat(size: number, time: number): number {
+  const crossing = size / SPREAD_SPEED
+  const flamesEnd = crossing + FLAMES_LAST.wood
+  return Math.min(Math.max(Math.min(time, flamesEnd - time) / crossing, 0), 1)
+}
+
 /** Picks points spread evenly over the surface of a model's triangles. */
 export function sampleSurface(
   positions: ArrayLike<number>,

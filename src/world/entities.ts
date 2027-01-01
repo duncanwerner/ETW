@@ -23,6 +23,8 @@ export const ENTITY_FIELDS = {
   status: 0,
   /** Seconds that it has burned, at the usual speed. Stays when the fire is out. */
   burnTime: 0,
+  /** How fast it burns, as a factor of the usual speed. Chosen when it catches fire. */
+  burnPace: 1,
 }
 
 /** Each is a separate bit. There is room for 24. */

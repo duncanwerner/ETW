@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { igniteAlong, updateFires } from '../src/game/fires.ts'
+import { Fires, igniteAlong, SPREAD_DISTANCE } from '../src/game/fires.ts'
 import { burnStage } from '../src/world/burning.ts'
 import { EntityStore, STATUS } from '../src/world/entities.ts'
 
@@ -12,6 +12,9 @@ function createForest() {
   const stage = (id: number) => burnStage(entities, [0, 1, 2].find((slot) => entities.idAt(slot) === id)!)
   return { entities, tree, rock, far, stage }
 }
+
+/** Burns without regard for earlier calls. Nothing spreads unless it is likely. */
+const updateFires = (entities: EntityStore, seconds: number) => new Fires(entities, () => 0.999).update(seconds)
 
 const at = (x: number, z: number) => ({ x, z })
 
@@ -81,4 +84,45 @@ test('only catching fire and burning out need the map redrawn', () => {
   assert.ok(entities.revision > revision)
   updateFires(entities, 1000)
   assert.ok(entities.takeChanges())
+})
+
+test('each fire gets a new random speed', () => {
+  const { entities, tree } = createForest()
+  igniteAlong(entities, 3, at(10, 10), at(10, 10), () => 0)
+  const slow = entities.get(tree)!.burnPace
+  entities.set(tree, 'status', 0)
+  igniteAlong(entities, 3, at(10, 10), at(10, 10), () => 1)
+  assert.ok(entities.get(tree)!.burnPace > slow * 2)
+})
+
+/** Burns one tree with another at a distance, many times. Returns how often the other catches fire. */
+function shareSpread(distance: number, step: number, type = 'common tree'): number {
+  let seed = 7
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const runs = 1500
+  let spread = 0
+  for (let i = 0; i < runs; i++) {
+    const entities = new EntityStore({ width: 64, depth: 64 })
+    entities.add({ type: 'common tree', x: 10, z: 10 })
+    const other = entities.add({ type, x: 10 + distance, z: 10 })
+    igniteAlong(entities, 1, at(10, 10), at(10, 10), random)
+    const fires = new Fires(entities, random)
+    for (let time = 0; time < 40; time += step) fires.update(step)
+    if (entities.get(other)!.burnTime > 0) spread++
+  }
+  return spread / runs
+}
+
+test('fire spreads to what is near, less often with distance, and never far', () => {
+  const near = shareSpread(SPREAD_DISTANCE / 2, 0.1)
+  const middle = shareSpread(SPREAD_DISTANCE * 1.5, 0.1)
+  assert.ok(near > 0.6, `${near}`)
+  assert.ok(middle > 0.1 && middle < near - 0.2, `${middle}`)
+  assert.equal(shareSpread(SPREAD_DISTANCE * 3.1, 0.1), 0)
+  assert.equal(shareSpread(2, 0.1, 'medium rock'), 0)
+})
+
+test('the frame rate does not change how likely fire is to spread', () => {
+  const shares = [1 / 60, 1 / 10, 0.5].map((step) => shareSpread(SPREAD_DISTANCE, step))
+  assert.ok(Math.max(...shares) - Math.min(...shares) < 0.06, `${shares}`)
 })

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
 import { Selection, type SelectedEntity } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
-import { updateFires } from '../game/fires.ts'
+import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
@@ -64,6 +64,7 @@ export class GameView {
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
+  private fires: Fires | undefined
   private entityRenderer: EntityRenderer | undefined
   private readonly fireRenderer = new FireRenderer()
   private readonly selectionRing = new SelectionRing()
@@ -133,6 +134,7 @@ export class GameView {
     this.heightmap = heightmap
     this.hemisphere = hemisphere
     this.entities = entities
+    this.fires = new Fires(entities)
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.fireRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
@@ -194,6 +196,7 @@ export class GameView {
     this.heightTexture?.dispose()
     this.entityRenderer = undefined
     this.entities = undefined
+    this.fires = undefined
     this.ground = undefined
     this.heightmap = undefined
     this.terrain = undefined
@@ -211,7 +214,7 @@ export class GameView {
     this.rtsCamera.update(dt)
     this.editor.update(dt)
     const gameSeconds = this.clock.advance(dt)
-    if (this.entities) updateFires(this.entities, gameSeconds)
+    this.fires?.update(gameSeconds)
     this.updateLight()
     this.updateEntities()
     this.fireRenderer.group.visible = this.clock.state !== 'stopped'

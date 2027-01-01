@@ -1,8 +1,10 @@
 import type { SelectedEntity } from '../editor/selection.ts'
-import { ENTITY_FIELDS, STATUS, type EntityField } from '../world/entities.ts'
+import { burnDuration } from '../effects/burn.ts'
+import { ENTITY_FIELDS, STATUS, type Entity, type EntityField } from '../world/entities.ts'
+import { entityType } from '../world/entity-types.ts'
 
 /** How to show each value. Adding a field to entities requires adding it here. */
-const FIELDS: Record<EntityField, { label: string; format: (value: number) => string }> = {
+const FIELDS: Record<EntityField, { label: string; format: (value: number, entity: Entity) => string }> = {
   x: { label: 'X (east)', format: (value) => `${value.toFixed(1)} m` },
   z: { label: 'Z (south)', format: (value) => `${value.toFixed(1)} m` },
   rotation: { label: 'Rotation', format: (value) => `${((value * 180) / Math.PI).toFixed(0)}°` },
@@ -11,7 +13,11 @@ const FIELDS: Record<EntityField, { label: string; format: (value: number) => st
   integrity: { label: 'Integrity', format: (value) => value.toFixed(2) },
   combustible: { label: 'Combustible', format: (value) => (value ? 'yes' : 'no') },
   status: { label: 'Status', format: describeStatus },
-  burnTime: { label: 'Burn time', format: (value) => `${value.toFixed(1)} s` },
+  burnTime: { label: 'Burned', format: describeBurn },
+  burnPace: {
+    label: 'Burn speed',
+    format: (value, entity) => (hasBurned(entity) ? `${value.toFixed(2)}x` : '–'),
+  },
 }
 const NAMES = Object.keys(ENTITY_FIELDS) as EntityField[]
 
@@ -31,12 +37,24 @@ export function EntityPanel(props: { entity: SelectedEntity; onClose: () => void
         {NAMES.map((name) => (
           <>
             <dt>{FIELDS[name].label}</dt>
-            <dd>{FIELDS[name].format(props.entity[name])}</dd>
+            <dd>{FIELDS[name].format(props.entity[name], props.entity)}</dd>
           </>
         ))}
       </dl>
     </section>
   )
+}
+
+function hasBurned({ status, burnTime }: Entity): boolean {
+  return burnTime > 0 || (status & STATUS.burning) !== 0
+}
+
+/** The share that has burned, and how long all of it takes when the game runs at its usual speed. */
+function describeBurn(burnTime: number, entity: Entity): string {
+  if (!hasBurned(entity)) return '–'
+  const duration = burnDuration(entityType(entity.type).model.size)
+  const percent = Math.floor((burnTime / duration) * 100)
+  return `${percent}% of ${(duration / entity.burnPace).toFixed(0)} s`
 }
 
 function describeStatus(status: number): string {
