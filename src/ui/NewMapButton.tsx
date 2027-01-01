@@ -55,8 +55,9 @@ export function NewMapButton(props: {
               // The flat map comes after all the generated ones.
               onChange={(e) => setFlat(e.currentTarget.selectedIndex === MAP_SHAPES.length)}
             >
-              {MAP_SHAPES.map((option) => (
-                <option>{option.name}</option>
+              {/* Without this, whichever option is added first starts out selected. */}
+              {MAP_SHAPES.map((option, i) => (
+                <option selected={i === 0}>{option.name}</option>
               ))}
               <option>Flat test area, {FLAT_MAP_SIZE}m</option>
             </select>
