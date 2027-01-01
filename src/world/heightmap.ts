@@ -4,6 +4,7 @@ export const CHUNK_SIZE = 64
 /** Stored heights are 1/64m steps above MIN_HEIGHT, giving a range of 1024m. */
 export const HEIGHT_STEP = 1 / 64
 export const MIN_HEIGHT = -256
+export const MAX_HEIGHT = MIN_HEIGHT + 0xffff * HEIGHT_STEP
 
 /** Height of the sea surface in meters. Ground heights are relative to it. */
 export const SEA_LEVEL = 0

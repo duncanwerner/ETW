@@ -63,8 +63,8 @@ export class RtsCamera {
     this.target.x = THREE.MathUtils.clamp(state?.x ?? heightmap.width / 2, 0, heightmap.width)
     this.target.z = THREE.MathUtils.clamp(state?.z ?? heightmap.depth / 2, 0, heightmap.depth)
     this.target.y = surfaceAt(heightmap, this.target.x, this.target.z)
-    // The upper limit depends on the aspect ratio, so setAspect() applies it.
-    this.distance = Math.max(state?.distance ?? START_DISTANCE, MIN_DISTANCE)
+    const distance = state?.distance ?? START_DISTANCE
+    this.distance = THREE.MathUtils.clamp(distance, MIN_DISTANCE, this.maxDistance())
     if (state) {
       this.yaw = state.yaw
       this.pitch = THREE.MathUtils.clamp(state.pitch, MIN_PITCH, MAX_PITCH)

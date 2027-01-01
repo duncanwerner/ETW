@@ -162,6 +162,14 @@ body {
   border-radius: 4px;
 }
 
+.new-map .elevation {
+  margin: 12px 0;
+}
+
+.new-map [hidden] {
+  display: none;
+}
+
 .new-map input[type='radio'] {
   margin: 0;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Heightmap, HEIGHT_STEP } from '../src/world/heightmap.ts'
-import { generateMap, MAP_SHAPES } from '../src/world/maps.ts'
+import { createFlatMap, generateMap, MAP_SHAPES } from '../src/world/maps.ts'
 
 const near = (actual: number, expected: number, tolerance = HEIGHT_STEP) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not close to ${expected}`)
@@ -57,4 +57,14 @@ test('a seed always gives the same terrain, and another seed a different one', (
   assert.equal(seed, 4294967295)
   assert.deepEqual(generateMap(shape, 4294967295).heightmap.raw, heightmap.raw)
   assert.notDeepEqual(generateMap(shape, 4294967294).heightmap.raw, heightmap.raw)
+})
+
+test('a flat map is level at the chosen elevation', () => {
+  for (const elevation of [-12.5, 0, 110]) {
+    const { heightmap, seed } = createFlatMap(elevation)
+    assert.equal(heightmap.width, 128)
+    assert.equal(heightmap.depth, 128)
+    assert.equal(seed, undefined)
+    assert.deepEqual(heightmap.heightRange(), { lowest: elevation, highest: elevation })
+  }
 })

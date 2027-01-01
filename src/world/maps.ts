@@ -1,5 +1,5 @@
 import { EntityStore } from './entities.ts'
-import { Heightmap } from './heightmap.ts'
+import { CHUNK_SIZE, Heightmap } from './heightmap.ts'
 import type { GameMap } from './map-store.ts'
 import { createNoise } from './noise.ts'
 
@@ -18,6 +18,9 @@ export const MAP_SHAPES: readonly MapShape[] = [
   { name: '1km x 1km', chunksX: 16, chunksZ: 16 },
   { name: 'L-shape, 2km', chunksX: 32, chunksZ: 32, isPresent: (cx, cz) => cx < 16 || cz >= 16 },
 ]
+
+/** Side length of a flat map in meters. */
+export const FLAT_MAP_SIZE = 2 * CHUNK_SIZE
 
 /** Seeds are whole numbers from 0 to this. */
 export const MAX_SEED = 2 ** 32 - 1
@@ -38,4 +41,12 @@ export function generateMap(shape: MapShape, seed: number): GameMap {
     return height
   })
   return { heightmap, entities: new EntityStore(heightmap), seed }
+}
+
+/** Builds a small, level map for trying things out, at a height in meters. */
+export function createFlatMap(elevation: number): GameMap {
+  const side = FLAT_MAP_SIZE / CHUNK_SIZE
+  const heightmap = new Heightmap(side, side, () => true)
+  heightmap.fill(() => elevation)
+  return { heightmap, entities: new EntityStore(heightmap) }
 }

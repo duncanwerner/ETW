@@ -19,7 +19,7 @@ import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { TimePanel } from './ui/TimePanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
-import { generateMap, MAP_SHAPES, type MapShape } from './world/maps.ts'
+import { generateMap, MAP_SHAPES } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
 
 const SAVE_INTERVAL_MS = 1000
@@ -91,8 +91,6 @@ function App() {
       setError(`Could not open the saved map: ${reason}`)
     }
   }
-
-  const createMap = (shape: MapShape, seed: number) => show(new OpenMap(generateMap(shape, seed)))
 
   const exportMap = async () => {
     if (!current) return
@@ -224,7 +222,7 @@ function App() {
           )}
         </Show>
         <div class="buttons">
-          <NewMapButton seed={map()?.seed} onCreate={createMap} />
+          <NewMapButton seed={map()?.seed} onCreate={(created) => show(new OpenMap(created))} />
           <button type="button" onClick={() => void exportMap()}>
             Export
           </button>
