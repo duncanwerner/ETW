@@ -307,7 +307,7 @@ export class GameView {
   private updateEntities(): void {
     const cells = this.entities?.takeChanges()
     if (cells) {
-      this.groundOverlay.updateOccupants(cells)
+      this.groundOverlay.updateEntities(cells)
       this.entityRenderer?.invalidate({
         x0: cells.x0 * CELL_SIZE,
         z0: cells.z0 * CELL_SIZE,

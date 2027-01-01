@@ -20,24 +20,31 @@ export const COOLED = 15
 /** Seconds that flames last in each part. */
 const FLAMES_LAST = { leaves: 4.2, wood: 9 }
 
-/** Seconds until nothing changes any more, for a tree with this largest dimension in meters. */
-export function burnDuration(size: number): number {
-  return size / SPREAD_SPEED + COOLED
+/**
+ * Seconds until nothing changes any more, for something with this largest dimension
+ * in meters. What burns away, like grass, is gone by then.
+ */
+export function burnDuration(size: number, burnsAway = false): number {
+  return size / SPREAD_SPEED + (burnsAway ? LEAVES_GONE[1] : COOLED)
+}
+
+/** Seconds until the last flames are out. */
+function flamesEnd(size: number, burnsAway: boolean): number {
+  return size / SPREAD_SPEED + (burnsAway ? FLAMES_LAST.leaves : FLAMES_LAST.wood)
 }
 
 /**
  * How fiercely a tree burns as a whole, from 0 to 1. Rises while the fire moves
  * through it, and falls as the flames go out. Embers don't count.
  */
-export function burnHeat(size: number, time: number): number {
+export function burnHeat(size: number, time: number, burnsAway = false): number {
   const crossing = size / SPREAD_SPEED
-  const flamesEnd = crossing + FLAMES_LAST.wood
-  return Math.min(Math.max(Math.min(time, flamesEnd - time) / crossing, 0), 1)
+  return Math.min(Math.max(Math.min(time, flamesEnd(size, burnsAway) - time) / crossing, 0), 1)
 }
 
 /** How much a tree has burnt the ground under it, from 0 to 1, by the time its flames are out. */
-export function groundBurn(size: number, time: number): number {
-  return Math.min(Math.max(time / (size / SPREAD_SPEED + FLAMES_LAST.wood), 0), 1)
+export function groundBurn(size: number, time: number, burnsAway = false): number {
+  return Math.min(Math.max(time / flamesEnd(size, burnsAway), 0), 1)
 }
 
 /** Picks points spread evenly over the surface of a model's triangles. */

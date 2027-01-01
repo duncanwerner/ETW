@@ -33,6 +33,11 @@ export function loadEntityModel(typeName: string): Promise<EntityModel> {
   return model
 }
 
+/** Whether a material is for leaves or grass, which burn away and are lit alike from both sides. */
+export function isFoliage({ name }: THREE.Material): boolean {
+  return /leaves|grass/i.test(name)
+}
+
 async function load(typeName: string): Promise<EntityModel> {
   const { file, size } = entityType(typeName).model
   try {
@@ -85,7 +90,11 @@ function flatten(meshes: ModelMesh[]): THREE.BufferGeometry {
 
 /** Merges all meshes into one geometry, with a group and a material for each. */
 function createTextured(meshes: ModelMesh[], size: number, file: string): EntityModel {
-  const hasColors = meshes.every(({ geometry }) => geometry.hasAttribute('color'))
+  // The colors of grass aren't colors: they seem to say how far each part sways
+  // in the wind, and would make the roots black.
+  const hasColors = meshes.every(
+    ({ geometry, material }) => geometry.hasAttribute('color') && !/grass/i.test(material.name),
+  )
   const attributes = ['position', 'normal', 'uv', ...(hasColors ? ['color'] : [])]
   const geometry = merge(meshes.map((mesh) => extract(mesh, attributes)), true)
   // These stand on the origin already, with their roots below it.
@@ -106,6 +115,8 @@ function simplify(source: THREE.MeshStandardMaterial, vertexColors: boolean): TH
   const { color, map, alphaTest, side } = source
   const material = new THREE.MeshLambertMaterial({ color, map, alphaTest, side, vertexColors })
   material.name = source.name
+  // Not for the rest: some stones are inside out, and need their normals turned.
+  if (!isFoliage(source)) return material
   // Leaves have normals that point away from the tree. Keep them on both sides,
   // or leaves seen from behind would be lit as if they faced into it.
   material.onBeforeCompile = (shader) => {

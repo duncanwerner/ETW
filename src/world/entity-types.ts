@@ -14,6 +14,12 @@ export interface EntityType {
   footprint: number
   /** Whether it lies along the ground, like a rock. Others stand upright, like trees. */
   tilts: boolean
+  /** Whether units can move over it, like grass, even where it occupies cells. */
+  traversible: boolean
+  /** The scatter tool only keeps things in the same layer apart, so grass can grow among trees. */
+  layer: 'standing' | 'grass'
+  /** Whether fire leaves nothing of it. Others stay, charred. */
+  burnsAway: boolean
   /** Starting values where they differ from ENTITY_FIELDS. */
   defaults: Partial<Record<EntityField, number>>
   /** Where the scatter tool may put it. */
@@ -32,6 +38,9 @@ const commonTree = (name: string, model: string, size: number): EntityType => ({
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1,
   tilts: false,
+  traversible: false,
+  layer: 'standing',
+  burnsAway: false,
   defaults: { strength: 0.3, combustible: 1 },
   scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
 })
@@ -41,6 +50,9 @@ const deadTree = (name: string, model: string, size: number): EntityType => ({
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1,
   tilts: false,
+  traversible: false,
+  layer: 'standing',
+  burnsAway: false,
   defaults: { strength: 0.2, combustible: 1 },
   scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
 })
@@ -50,8 +62,23 @@ const mediumRock = (name: string, model: string, size: number): EntityType => ({
   model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
   footprint: 1.5,
   tilts: true,
+  traversible: false,
+  layer: 'standing',
+  burnsAway: false,
   defaults: { strength: 0.9 },
   scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
+})
+
+const grass = (name: string, model: string, size: number): EntityType => ({
+  name,
+  model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
+  footprint: 0,
+  tilts: false,
+  traversible: true,
+  layer: 'grass',
+  burnsAway: true,
+  defaults: { strength: 0.05, combustible: 1 },
+  scatter: { maxSlope: 40, minHeight: 0.3, maxHeight: 60 },
 })
 
 /**
@@ -72,6 +99,10 @@ export const ENTITY_TYPES: readonly EntityType[] = [
   mediumRock('medium rock', 'Rock_Medium_1', 4),
   mediumRock('medium rock 2', 'Rock_Medium_2', 3.8),
   mediumRock('medium rock 3', 'Rock_Medium_3', 4.3),
+  grass('short grass', 'Grass_Common_Short', 1.7),
+  grass('tall grass', 'Grass_Common_Tall', 2.3),
+  grass('short wispy grass', 'Grass_Wispy_Short', 1.6),
+  grass('tall wispy grass', 'Grass_Wispy_Tall', 2.1),
 ]
 
 /**
@@ -82,6 +113,9 @@ const UNKNOWN_TYPE: Omit<EntityType, 'name'> = {
   model: { file: '', size: 4 },
   footprint: 1,
   tilts: false,
+  traversible: false,
+  layer: 'standing',
+  burnsAway: false,
   defaults: {},
   scatter: { maxSlope: 90, minHeight: -Infinity, maxHeight: Infinity },
 }

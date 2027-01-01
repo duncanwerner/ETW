@@ -1,7 +1,7 @@
 import { burnDuration, burnHeat, groundBurn } from '../effects/burn.ts'
 import { isBurning } from '../world/burning.ts'
 import { STATUS, type EntityStore } from '../world/entities.ts'
-import { entityType } from '../world/entity-types.ts'
+import { entityType, type EntityType } from '../world/entity-types.ts'
 import type { ScorchMap } from '../world/scorch.ts'
 
 /** Each fire burns at a random speed in this range, as a factor of the usual one. */
@@ -21,6 +21,11 @@ export const SPREAD_RATE = 0.3
  * apart, patches burn at 10m, and fires die out at 12m.
  */
 export const SPREAD_DISTANCE = 7
+/**
+ * As above, for fire that comes from things that burn away, like grass. In simulated
+ * fields, fire crosses grass 2m apart at about 2 m/s, and dies out at 3m.
+ */
+export const GRASS_SPREAD_DISTANCE = 2
 /** Beyond this many meters the chance is too small to matter. */
 const REACH = SPREAD_DISTANCE * 3
 /** Radius of the ground that a tree burns, as a share of its size. About as wide as its crown. */
@@ -104,36 +109,45 @@ export class Fires {
   private burn(seconds: number): void {
     const { entities } = this
     const { x, z, scale, status, integrity, burnTime, burnPace } = entities.fields
+    const gone: number[] = []
     for (let slot = 0; slot < entities.count; slot++) {
       if (!isBurning(entities, slot)) continue
       const id = entities.idAt(slot)
-      const size = sizeOf(entities, slot)
-      const duration = burnDuration(size)
+      const { model: { size }, burnsAway } = typeOf(entities, slot)
+      const duration = burnDuration(size, burnsAway)
       const before = burnTime[slot]
       const time = before + seconds * burnPace[slot]
       // A factor, so that it adds to any other damage and never goes below 0.
       const loss = integrityAfter(Math.min(time / duration, 1)) / integrityAfter(before / duration)
       entities.set(id, 'integrity', integrity[slot] * loss)
       entities.set(id, 'burnTime', Math.min(time, duration))
-      const scorched = Math.floor(groundBurn(size, time) * SCORCH_STEPS)
-      if (scorched > Math.floor(groundBurn(size, before) * SCORCH_STEPS)) {
+      const scorched = Math.floor(groundBurn(size, time, burnsAway) * SCORCH_STEPS)
+      if (scorched > Math.floor(groundBurn(size, before, burnsAway) * SCORCH_STEPS)) {
         const radius = size * scale[slot] * SCORCH_RADIUS
         this.scorch.burn(x[slot], z[slot], radius, (SCORCH_AMOUNT * scorched) / SCORCH_STEPS)
       }
       if (time < duration) continue
+      if (burnsAway) {
+        gone.push(id)
+        continue
+      }
       entities.set(id, 'status', status[slot] & ~STATUS.burning)
       entities.set(id, 'combustible', 0)
     }
+    // Not before, since removing things moves others to different slots.
+    for (const id of gone) entities.remove(id)
   }
 
   private spread(seconds: number): void {
     const { entities, random } = this
     const { x, z, burnTime } = entities.fields
-    const sources: { slot: number; heat: number }[] = []
+    const sources: { slot: number; heat: number; reach: number }[] = []
     for (let slot = 0; slot < entities.count; slot++) {
       if (!isBurning(entities, slot)) continue
-      const heat = burnHeat(sizeOf(entities, slot), burnTime[slot])
-      if (heat > 0) sources.push({ slot, heat })
+      const { model, burnsAway } = typeOf(entities, slot)
+      const heat = burnHeat(model.size, burnTime[slot], burnsAway)
+      const reach = burnsAway ? GRASS_SPREAD_DISTANCE : SPREAD_DISTANCE
+      if (heat > 0) sources.push({ slot, heat, reach })
     }
     if (sources.length === 0) return
 
@@ -150,14 +164,14 @@ export class Fires {
       else squares.set(square, [slot])
     }
 
-    for (const { slot, heat } of sources) {
+    for (const { slot, heat, reach } of sources) {
       const center = squareAt(x[slot], z[slot])
       for (const row of [-columns, 0, columns]) {
         for (const column of [-1, 0, 1]) {
           for (const other of squares.get(center + row + column) ?? []) {
             const distance = Math.hypot(x[other] - x[slot], z[other] - z[slot])
-            if (distance > REACH || isBurning(entities, other)) continue
-            const chance = ignitionChance(distance, SPREAD_DISTANCE, SPREAD_RATE * heat * seconds)
+            if (distance > reach * 3 || isBurning(entities, other)) continue
+            const chance = ignitionChance(distance, reach, SPREAD_RATE * heat * seconds)
             if (random() < chance) ignite(entities, other, random)
           }
         }
@@ -190,8 +204,8 @@ function ignite(entities: EntityStore, slot: number, random: () => number): void
   entities.set(id, 'status', entities.fields.status[slot] | STATUS.burning)
 }
 
-function sizeOf(entities: EntityStore, slot: number): number {
-  return entityType(entities.types[entities.typeIndex[slot]]).model.size
+function typeOf(entities: EntityStore, slot: number): EntityType {
+  return entityType(entities.types[entities.typeIndex[slot]])
 }
 
 /** A number from 0 to 1 that looks random, and is always the same for a position. */

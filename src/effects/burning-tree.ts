@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { EntityModel } from '../render/entity-models.ts'
+import { isFoliage, type EntityModel } from '../render/entity-models.ts'
 import {
   Burn,
   CHARRED,
@@ -59,7 +59,7 @@ export function charredModel(model: EntityModel): EntityModel {
   return charred
 }
 
-/** A tree that burns down to a charred trunk, which stays. */
+/** A tree that burns down to a charred trunk, which stays. Grass works too, and leaves nothing. */
 export class BurningTree {
   readonly object = new THREE.Group()
   readonly effect: Effect
@@ -201,7 +201,7 @@ function findParts({ geometry, material }: EntityModel): Part[] {
   const describe = (start: number, count: number, material: THREE.Material): Part => {
     const own = shareVertices(geometry)
     own.setDrawRange(start, count)
-    return { geometry: own, start, count, material, isLeaves: /leaves/i.test(material.name) }
+    return { geometry: own, start, count, material, isLeaves: isFoliage(material) }
   }
   if (Array.isArray(material)) {
     return geometry.groups.map(({ start, count, materialIndex = 0 }) =>

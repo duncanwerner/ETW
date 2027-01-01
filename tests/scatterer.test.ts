@@ -133,3 +133,16 @@ test('erasing at a lower density thins out once per stroke', () => {
   history.undo()
   assert.equal(entities.count, full)
 })
+
+test('grass keeps its spacing, and trees can still be placed in it', () => {
+  const { entities, scatterer } = setup()
+  for (let i = 0; i < 5; i++) fill(scatterer, 'tall grass')
+  const { x, z } = entities.fields
+  const grass = entities.count
+  assert.ok(grass > 60, `only ${grass}`)
+  for (let a = 0; a < grass; a++) {
+    for (let b = 0; b < a; b++) assert.ok(Math.hypot(x[a] - x[b], z[a] - z[b]) > 5.999)
+  }
+  fill(scatterer)
+  assert.ok(entities.count - grass > 60, `only ${entities.count - grass} trees`)
+})

@@ -98,3 +98,43 @@ test('an entity can be found again in a copy, where ids differ', () => {
   assert.deepEqual(copy.get(found), store.get(id))
   assert.equal(copy.findMatch({ ...store.get(id)!, type: 'dead tree' }), undefined)
 })
+
+test('grass occupies no cells and stops nothing, unlike trees', () => {
+  const store = setup()
+  const grass = store.add({ type: 'tall grass', x: 21, z: 21 })
+  const tree = store.add({ type: 'common tree', x: 31, z: 31 })
+  const cellAt = (x: number, z: number) => Math.floor(z / 2) * store.cellsX + Math.floor(x / 2)
+  assert.deepEqual([grass, tree].map((id) => store.entityType(id)?.traversible), [true, false])
+  assert.deepEqual([grass, tree].map((id) => covered(store, id)), [0, 1])
+  assert.deepEqual([21, 31, 41].map((at) => store.isBlocked(cellAt(at, at))), [false, true, false])
+  assert.equal(store.canPlace({ type: 'common tree', x: 21, z: 21 }), true)
+  assert.equal(store.canPlace({ type: 'tall grass', x: 31, z: 31 }), false)
+})
+
+test('saved fields that no longer exist are ignored', () => {
+  const store = setup()
+  const id = store.add({ type: 'medium rock', x: 5, z: 5 })
+  const saved = store.toSaved()
+  saved.fields.retired = new Float32Array([1])
+  const copy = EntityStore.fromSaved({ width: 64, depth: 64 }, saved)
+  assert.deepEqual(copy.get(copy.idAt(0)), store.get(id))
+})
+
+test('finding entities agrees with measuring all of them, also after removals', () => {
+  const store = setup()
+  let seed = 3
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const ids = Array.from({ length: 400 }, () =>
+    store.add({ type: 'tall grass', x: random() * 64, z: random() * 64 }),
+  )
+  const left = ids.filter((id, i) => i % 3 || !store.remove(id))
+  for (const [x, z, radius] of [[30, 30, 5], [0, 64, 20], [-4, 10, 9], [63, 1, 0.5], [32, 32, 1000]]) {
+    const expected = left.filter((id) => {
+      const entity = store.get(id)!
+      return Math.hypot(entity.x - x, entity.z - z) <= radius
+    })
+    assert.deepEqual(store.findWithin(x, z, radius).sort((a, b) => a - b), expected)
+  }
+  store.clear()
+  assert.deepEqual(store.findWithin(32, 32, 1000), [])
+})

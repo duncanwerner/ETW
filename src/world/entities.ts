@@ -1,4 +1,4 @@
-import { entityType } from './entity-types.ts'
+import { entityType, type EntityType } from './entity-types.ts'
 import { CELL_SIZE } from './ground-grid.ts'
 import { unionRegions, type Region } from './heightmap.ts'
 
@@ -46,6 +46,9 @@ type PlacementField = 'x' | 'z' | 'scale'
  */
 const UNDRAWN_FIELDS: readonly EntityField[] = ['strength', 'integrity', 'burnTime', 'burnPace']
 
+/** Side length in meters of the squares that entities are looked up by. */
+const SQUARE_SIZE = 8
+
 /** Entities as they are written to storage. Entity ids are not kept. */
 export interface SavedEntities {
   types: string[]
@@ -66,7 +69,10 @@ const FIELD_NAMES = Object.keys(ENTITY_FIELDS) as EntityField[]
 export class EntityStore {
   readonly cellsX: number
   readonly cellsZ: number
-  /** The id of the entity covering each cell, row by row along z, or 0. */
+  /**
+   * The id of the entity covering each cell, row by row along z, or 0. That alone
+   * doesn't stop units: see isBlocked().
+   */
   readonly occupants: Uint32Array<ArrayBuffer>
   /** Increases with every change, so saving knows when to run. */
   revision = 0
@@ -78,6 +84,8 @@ export class EntityStore {
   ) as Record<EntityField, Float32Array<ArrayBuffer>>
   private ids = new Uint32Array(64)
   private readonly slots = new Map<number, number>()
+  /** Ids of the entities centered in each square, including those that occupy no cells. */
+  private readonly squares = new Map<number, number[]>()
   private nextId = 1
   private changed: Region | undefined
 
@@ -110,11 +118,29 @@ export class EntityStore {
     return entity
   }
 
-  /** Whether every cell the entity would cover is on the map and free. */
+  /** Whether something in a cell stops units. Traversible things don't. */
+  isBlocked(cell: number): boolean {
+    const id = this.occupants[cell]
+    return id !== 0 && !this.entityType(id)?.traversible
+  }
+
+  entityType(id: number): EntityType | undefined {
+    const slot = this.slots.get(id)
+    return slot === undefined ? undefined : entityType(this.types[this.typeIndex[slot]])
+  }
+
+  /**
+   * Whether every cell the entity would cover is on the map and free. Things that
+   * cover none, like grass, still need the cell they are in to be free.
+   */
   canPlace({ type, x, z, scale = 1 }: NewEntity): boolean {
     if (x < 0 || z < 0 || x >= this.cellsX * CELL_SIZE || z >= this.cellsZ * CELL_SIZE) return false
+    const { footprint } = entityType(type)
+    if (footprint === 0) {
+      return this.occupants[Math.floor(z / CELL_SIZE) * this.cellsX + Math.floor(x / CELL_SIZE)] === 0
+    }
     let free = true
-    this.forEachCell(x, z, entityType(type).footprint * scale, (cell) => {
+    this.forEachCell(x, z, footprint * scale, (cell) => {
       if (this.occupants[cell] !== 0) free = false
     })
     return free
@@ -145,6 +171,9 @@ export class EntityStore {
       if (this.occupants[cell] === id) this.occupants[cell] = 0
     })
     this.markChanged(entity.x, entity.z, footprint)
+    const square = this.squares.get(this.squareAt(entity.x, entity.z))!
+    square[square.indexOf(id)] = square[square.length - 1]
+    square.pop()
 
     const last = this.count - 1
     if (slot !== last) {
@@ -162,6 +191,7 @@ export class EntityStore {
   clear(): void {
     if (this.count === 0) return
     this.slots.clear()
+    this.squares.clear()
     this.occupants.fill(0)
     this.changed = { x0: 0, z0: 0, x1: this.cellsX - 1, z1: this.cellsZ - 1 }
     this.revision++
@@ -188,10 +218,18 @@ export class EntityStore {
   /** Ids of the entities centered within a radius of a point. */
   findWithin(x: number, z: number, radius: number): number[] {
     const found: number[] = []
-    for (let slot = 0; slot < this.count; slot++) {
-      const dx = this.fields.x[slot] - x
-      const dz = this.fields.z[slot] - z
-      if (dx * dx + dz * dz <= radius * radius) found.push(this.ids[slot])
+    const first = this.squareAt(x - radius, z - radius)
+    const columns = this.squareAt(x + radius, z - radius) - first
+    const last = this.squareAt(x - radius, z + radius)
+    for (let row = first; row <= last; row += this.cellsX) {
+      for (let square = row; square <= row + columns; square++) {
+        for (const id of this.squares.get(square) ?? []) {
+          const slot = this.slots.get(id)!
+          const dx = this.fields.x[slot] - x
+          const dz = this.fields.z[slot] - z
+          if (dx * dx + dz * dz <= radius * radius) found.push(id)
+        }
+      }
     }
     return found
   }
@@ -243,7 +281,18 @@ export class EntityStore {
     this.forEachCell(x, z, footprint, (cell) => {
       if (this.occupants[cell] === 0) this.occupants[cell] = id
     })
+    const square = this.squareAt(x, z)
+    const others = this.squares.get(square)
+    if (others) others.push(id)
+    else this.squares.set(square, [id])
     this.markChanged(x, z, footprint)
+  }
+
+  /** The square at a position, or the nearest one on the map. They are numbered row by row, cellsX apart. */
+  private squareAt(x: number, z: number): number {
+    const square = (position: number, cells: number) =>
+      Math.floor(Math.min(Math.max(position, 0), cells * CELL_SIZE - 1) / SQUARE_SIZE)
+    return square(z, this.cellsZ) * this.cellsX + square(x, this.cellsX)
   }
 
   private grow(): void {

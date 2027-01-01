@@ -40,7 +40,7 @@ device or address.
 
 ## Placeholder art
 
-Trees and rocks use temporary models that are not part of this repository. Without them the
+Trees, rocks and grass use temporary models that are not part of this repository. Without them the
 game still runs, and draws gray cones instead.
 
 To get them:
@@ -51,7 +51,7 @@ To get them:
 2. From the root of this repository, unpack the models in use:
 
    ```sh
-   unzip -j 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/CommonTree_*' 'glTF/DeadTree_*' 'glTF/Rock_Medium_*' 'glTF/Bark_NormalTree*' 'glTF/Bark_DeadTree*' glTF/Leaves_NormalTree_C.png glTF/Rocks_Diffuse.png License_Standard.txt -d public/placeholder/stylized-nature
+   unzip -j 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/CommonTree_*' 'glTF/DeadTree_*' 'glTF/Rock_Medium_*' 'glTF/Bark_NormalTree*' 'glTF/Bark_DeadTree*' glTF/Leaves_NormalTree_C.png glTF/Rocks_Diffuse.png 'glTF/Grass*' License_Standard.txt -d public/placeholder/stylized-nature
    ```
 
 3. Reload the page.
@@ -125,7 +125,10 @@ Conventions and decisions:
   is passable. That depends on who is asking, so units compare the facts with their own limits.
 - Trees and rocks are entities, separate from the grid. Each has a type name, such as `common tree`, which
   decides its model and starting values. The grid only records which entity occupies a cell.
-- Rocks tilt with the ground and sink until nothing hangs in the air, while trees stand upright. This
+- Entities of a traversible type, like grass, don't stop units. Grass doesn't occupy cells either, so
+  things can be placed in it. The scatter tool's spacing only counts things in the same layer:
+  grass, or everything else.
+- Rocks tilt with the ground and sink until nothing hangs in the air, while trees and grass stand upright. This
   is worked out from the heights whenever they change, and not stored.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.
@@ -150,5 +153,7 @@ Conventions and decisions:
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
   shows trees charring without them.
 - Burning trees take their flame positions from the surface of their model, so new models need no
-  setup. Parts whose material is named "leaves" burn away, and the rest chars and stays.
+  setup. Parts whose material is named "leaves" or "grass" burn away, and the rest chars and stays.
+- Grass is removed from the game's map when it has burned. Its fire is short and reaches less far than
+  that of trees.
 - Maps are saved whole, so changing the generator never alters existing maps.

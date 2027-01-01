@@ -7,6 +7,9 @@ import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 
 /** Colors the ground by comparing each grid cell with adjustable limits. */
 export class GroundOverlay {
+  private entities: EntityStore | undefined
+  /** For each cell, 1 if something in it stops units, otherwise 0. */
+  private blocked = new Uint8Array()
   readonly uniforms = {
     overlayVisible: { value: false },
     /** In degrees. */
@@ -15,7 +18,7 @@ export class GroundOverlay {
     overlayMaxDepth: { value: 0 },
     cellSlopes: { value: null as THREE.DataTexture | null },
     cellLowest: { value: null as THREE.DataTexture | null },
-    cellOccupants: { value: null as THREE.DataTexture | null },
+    cellBlocked: { value: null as THREE.DataTexture | null },
   }
 
   configure({ visible, maxSlope, maxDepth }: OverlaySettings): void {
@@ -29,7 +32,10 @@ export class GroundOverlay {
     const { cellsX, cellsZ } = grid
     this.uniforms.cellSlopes.value = createGridTexture(grid.slopes, cellsX, cellsZ)
     this.uniforms.cellLowest.value = createGridTexture(grid.lowest, cellsX, cellsZ)
-    this.uniforms.cellOccupants.value = createGridTexture(entities.occupants, cellsX, cellsZ)
+    this.entities = entities
+    this.blocked = new Uint8Array(cellsX * cellsZ)
+    this.measureBlocked({ x0: 0, z0: 0, x1: cellsX - 1, z1: cellsZ - 1 })
+    this.uniforms.cellBlocked.value = createGridTexture(this.blocked, cellsX, cellsZ)
   }
 
   /** Uploads cells where the ground changed. */
@@ -40,15 +46,27 @@ export class GroundOverlay {
   }
 
   /** Uploads cells where entities came or went. */
-  updateOccupants(cells: Region): void {
-    const { cellOccupants } = this.uniforms
-    if (cellOccupants.value) updateGridTexture(cellOccupants.value, cells)
+  updateEntities(cells: Region): void {
+    const { cellBlocked } = this.uniforms
+    if (!cellBlocked.value) return
+    this.measureBlocked(cells)
+    updateGridTexture(cellBlocked.value, cells)
+  }
+
+  private measureBlocked({ x0, z0, x1, z1 }: Region): void {
+    const { entities, blocked } = this
+    if (!entities) return
+    for (let z = z0; z <= z1; z++) {
+      for (let cell = z * entities.cellsX + x0; cell <= z * entities.cellsX + x1; cell++) {
+        blocked[cell] = entities.isBlocked(cell) ? 1 : 0
+      }
+    }
   }
 
   dispose(): void {
     this.uniforms.cellSlopes.value?.dispose()
     this.uniforms.cellLowest.value?.dispose()
-    this.uniforms.cellOccupants.value?.dispose()
+    this.uniforms.cellBlocked.value?.dispose()
   }
 }
 
@@ -59,7 +77,7 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
   uniform float overlayMaxDepth;
   uniform highp usampler2D cellSlopes;
   uniform highp usampler2D cellLowest;
-  uniform highp usampler2D cellOccupants;
+  uniform highp usampler2D cellBlocked;
 
   vec3 applyGroundOverlay(vec3 color, vec2 position) {
     vec2 inCells = position / ${CELL_SIZE.toFixed(1)};
@@ -71,7 +89,7 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
     float lowest = float(texelFetch(cellLowest, cell, 0).r) * ${HEIGHT_STEP.toFixed(8)} + ${MIN_HEIGHT.toFixed(1)};
 
     vec3 tint = vec3(0.16, 0.75, 0.28);
-    if (texelFetch(cellOccupants, cell, 0).r != 0u) tint = vec3(0.95, 0.55, 0.04);
+    if (texelFetch(cellBlocked, cell, 0).r != 0u) tint = vec3(0.95, 0.55, 0.04);
     else if (${SEA_LEVEL.toFixed(1)} - lowest > overlayMaxDepth) tint = vec3(0.32, 0.12, 0.80);
     else if (slope > overlayMaxSlope) tint = vec3(0.85, 0.10, 0.04);
 

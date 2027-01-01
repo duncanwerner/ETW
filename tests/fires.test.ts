@@ -171,3 +171,15 @@ test('the ground under a burning tree gets darker, and stays that way', () => {
   fires.update(60)
   assert.deepEqual(scorch.takeChanges(), [])
 })
+
+test('grass burns away completely, sooner than a tree burns out', () => {
+  const { entities, tree, stage } = createForest()
+  const grass = [0, 1, 2].map((i) => entities.add({ type: 'tall grass', x: 30 + i, z: 10 }))
+  igniteAlong(entities, 3, at(10, 10), at(31, 10), () => 0.5)
+  updateFires(entities, 1)
+  assert.ok(grass.every((id) => entities.has(id)))
+  for (let i = 0; i < 12; i++) updateFires(entities, 1)
+  assert.ok(grass.every((id) => !entities.has(id)))
+  assert.equal(stage(tree), 'partly burned')
+  assert.equal(entities.count, 3)
+})

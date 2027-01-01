@@ -46,6 +46,8 @@ export function EntityPanel(props: { entity: SelectedEntity; onClose: () => void
       <dl class="stats">
         <dt>Tilts</dt>
         <dd>{type().tilts ? 'yes' : 'no'}</dd>
+        <dt>Traversible</dt>
+        <dd>{type().traversible ? 'yes' : 'no'}</dd>
         <dt>Size</dt>
         <dd>{type().model.size} m</dd>
         <dt>Footprint</dt>
@@ -62,7 +64,8 @@ function hasBurned({ status, burnTime }: Entity): boolean {
 /** The share that has burned, and how long all of it takes when the game runs at its usual speed. */
 function describeBurn(burnTime: number, entity: Entity): string {
   if (!hasBurned(entity)) return '–'
-  const duration = burnDuration(entityType(entity.type).model.size)
+  const { model, burnsAway } = entityType(entity.type)
+  const duration = burnDuration(model.size, burnsAway)
   const percent = Math.floor((burnTime / duration) * 100)
   return `${percent}% of ${(duration / entity.burnPace).toFixed(0)} s`
 }

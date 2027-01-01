@@ -1,6 +1,6 @@
 import { EntityStore, type Entity, type NewEntity } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
-import { CELL_SIZE, type GroundGrid } from '../world/ground-grid.ts'
+import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
 import { createNoise } from '../world/noise.ts'
 import type { History } from './history.ts'
@@ -9,7 +9,7 @@ import type { Point } from './sculptor.ts'
 export interface ScatterSettings {
   /** Name of the entity type to place. */
   type: string
-  /** Smallest distance between entities, in meters. */
+  /** Smallest distance between entities in the same layer, in meters. */
   spacing: number
   /** Share of a full fill that each stroke places, above 0 and up to 1. */
   density: number
@@ -140,22 +140,13 @@ export class Scatterer {
     // Depends only on the position, so going over an area again changes nothing.
     if (height > maxHeight + LIMIT_VARIATION * limitNoise(x / 30, z / 30)) return false
     return [this.entities, this.skipped].every(
-      (store) => store.canPlace(entity) && !hasNeighbor(store, x, z, spacing),
+      (store) => store.canPlace(entity) && !hasNeighbor(store, entity, spacing),
     )
   }
 }
 
-/** Whether an entity is centered closer than the given distance. */
-function hasNeighbor(store: EntityStore, x: number, z: number, distance: number): boolean {
-  const { cellsX, cellsZ, occupants } = store
-  const cell = (position: number, count: number) =>
-    Math.min(Math.max(Math.floor(position / CELL_SIZE), 0), count - 1)
-  for (let cz = cell(z - distance, cellsZ); cz <= cell(z + distance, cellsZ); cz++) {
-    for (let cx = cell(x - distance, cellsX); cx <= cell(x + distance, cellsX); cx++) {
-      const id = occupants[cz * cellsX + cx]
-      const other = id === 0 ? undefined : store.get(id)
-      if (other && Math.hypot(other.x - x, other.z - z) < distance) return true
-    }
-  }
-  return false
+/** Whether an entity in the same layer is centered within the given distance. */
+function hasNeighbor(store: EntityStore, { type, x, z }: NewEntity, distance: number): boolean {
+  const { layer } = entityType(type)
+  return store.findWithin(x, z, distance).some((id) => store.entityType(id)?.layer === layer)
 }
