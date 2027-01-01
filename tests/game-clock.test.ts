@@ -68,3 +68,16 @@ test('changing the day length during a game keeps the time', () => {
   clock.stop()
   assert.equal(clock.hour, 6)
 })
+
+test('seconds count the game time that passed, from the start of each game', () => {
+  const clock = new GameClock()
+  clock.configure({ hour: 12, dayMinutes: USUAL_DAY_MINUTES / 2 })
+  clock.advance(5)
+  assert.equal(clock.seconds, 0)
+  clock.play()
+  const passed = clock.advance(3) + clock.advance(4)
+  assert.equal(clock.seconds, passed)
+  assert.equal(passed, 14)
+  clock.stop()
+  assert.equal(clock.seconds, 0)
+})

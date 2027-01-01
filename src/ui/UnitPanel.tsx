@@ -1,8 +1,10 @@
 import type { UnitChange } from '../editor/adjuster.ts'
 import type { SelectedUnit } from '../editor/selection.ts'
+import type { LocalMapState } from '../render/game-view.ts'
 import { TEAM_COLORS } from '../render/team-colors.ts'
 import { isMobile, unitType, type Medium } from '../world/unit-types.ts'
 import { describeStatus } from './EntityPanel.tsx'
+import { LocalMapView } from './LocalMapView.tsx'
 import { toDegrees, toRadians, ValueSlider } from './ValueSlider.tsx'
 
 const MEDIA: readonly Medium[] = ['land', 'water', 'air']
@@ -10,6 +12,8 @@ const MEDIA: readonly Medium[] = ['land', 'water', 'air']
 /** Shows everything stored for the selected unit, and what it has in common with its type. */
 export function UnitPanel(props: {
   unit: SelectedUnit
+  /** Reads the unit's own map, as it is now. */
+  readMap: () => LocalMapState | undefined
   onAdjust: (change: UnitChange) => void
   /** The changes so far belong together, and nothing more comes. */
   onDone: () => void
@@ -28,6 +32,7 @@ export function UnitPanel(props: {
           ×
         </button>
       </header>
+      <LocalMapView read={() => props.readMap()} />
       <dl class="stats">
         <dt>Id</dt>
         <dd>{props.unit.id}</dd>

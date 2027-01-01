@@ -141,6 +141,10 @@ Conventions and decisions:
 - Values that change for a while, such as the speed on a path, are worked out when needed and never
   stored, so they can't get stuck.
 - Towers occupy cells and block movement, like rocks. They line up with the grid.
+- Units have imperfect information. Each keeps a map of its surroundings in `src/game/local-map.ts`,
+  which only its sensors can add to, and must decide by that and not by what is true. It may know
+  that another unit is there, but not its team. Everything keeps the time it was seen, and is trusted
+  less as it ages. The maps start empty and aren't saved. There are no sensors yet.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

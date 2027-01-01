@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { confidence, CONTACT_LASTS, LocalMap, LocalMaps, MAP_REACH } from '../src/game/local-map.ts'
+import { UnitStore } from '../src/world/units.ts'
+
+test('a map starts empty, and only reaches so far', () => {
+  const map = new LocalMap(300, 300)
+  assert.equal(map.groundAt(300, 300), undefined)
+  map.seeGround(300, 300, true, 5)
+  map.seeGround(300 + MAP_REACH - 1, 300, false, 5)
+  map.seeGround(300 + MAP_REACH + 1, 300, true, 5)
+  assert.deepEqual(map.groundAt(301, 301), { isObstacle: true, seenAt: 5 })
+  assert.equal(map.groundAt(300, 303), undefined)
+  assert.equal(map.groundAt(300 + MAP_REACH - 1, 300)?.isObstacle, false)
+  assert.equal(map.groundAt(300 + MAP_REACH + 1, 300), undefined)
+})
+
+test('moving keeps the ground still in reach and forgets the rest', () => {
+  // Starts at the corner of the world, where half of the map is outside.
+  const map = new LocalMap(1, 1)
+  const wasSeen: [number, number][] = [[1, 1], [41, 91], [91, 41]]
+  for (const [x, z] of wasSeen) map.seeGround(x, z, true, 1)
+  map.moveTo(61, 1)
+  map.moveTo(121, 1)
+  const known = ([x, z]: [number, number]) => map.groundAt(x, z) !== undefined
+  assert.deepEqual(wasSeen.map(known), [false, true, true])
+  // Nothing old shows up in the ground that came into reach.
+  let count = 0
+  for (let x = 22; x < 222; x += 2) for (let z = -98; z < 100; z += 2) if (known([x, z])) count++
+  assert.equal(count, 2)
+  map.moveTo(1, 1)
+  assert.deepEqual(wasSeen.map(known), [false, true, true])
+  map.moveTo(5000, 5000)
+  map.moveTo(1, 1)
+  assert.deepEqual(wasSeen.map(known), [false, false, false])
+})
+
+test('older reports never replace newer ones', () => {
+  const map = new LocalMap(100, 100)
+  map.seeGround(100, 100, true, 10)
+  map.seeGround(100, 100, false, 4)
+  assert.deepEqual(map.groundAt(100, 100), { isObstacle: true, seenAt: 10 })
+  map.seeUnit(7, { position: { x: 110, z: 100 } }, 10)
+  map.seeUnit(7, { position: { x: 90, z: 100 }, team: 'red' }, 4)
+  const contact = map.contacts.get(7)
+  assert.deepEqual(contact?.position, { value: { x: 110, z: 100 }, seenAt: 10 })
+  // It is the only word on the team, late as it is.
+  assert.deepEqual(contact?.team, { value: 'red', seenAt: 4 })
+})
+
+test('what is known of a unit adds up, and can stay incomplete', () => {
+  const map = new LocalMap(100, 100)
+  map.seeUnit(7, { position: { x: 110, z: 100 }, velocity: { x: 3, z: 0 } }, 1)
+  assert.equal(map.contacts.get(7)?.team, undefined)
+  map.seeUnit(7, { position: { x: 113, z: 100 }, type: 'tank' }, 2)
+  const { position, velocity, type, team } = map.contacts.get(7)!
+  assert.deepEqual([position.seenAt, velocity?.seenAt, type?.value, team], [2, 1, 'tank', undefined])
+})
+
+test('trust falls with age, until contacts are forgotten', () => {
+  assert.deepEqual([0, 5, 10, 99].map((now) => confidence(0, now, 10)), [1, 0.5, 0, 0])
+  assert.equal(confidence(-Infinity, 0, 10), 0)
+  const map = new LocalMap(100, 100)
+  map.seeUnit(1, { position: { x: 110, z: 100 } }, 0)
+  map.seeUnit(2, { position: { x: 120, z: 100 } }, 10)
+  map.forgetContacts(CONTACT_LASTS - 1)
+  assert.equal(map.contacts.size, 2)
+  map.forgetContacts(CONTACT_LASTS)
+  assert.deepEqual([...map.contacts.keys()], [2])
+  map.moveTo(400, 100)
+  map.forgetContacts(CONTACT_LASTS)
+  assert.equal(map.contacts.size, 0)
+})
+
+test('each unit has its own map, which goes when it does', () => {
+  const units = new UnitStore({ width: 512, depth: 512 })
+  const add = (x: number) => units.add({ type: 'tank', team: 'red', x, z: 100 })
+  const [first, second] = [add(100), add(120)]
+  const maps = new LocalMaps(units)
+  maps.of(first)!.seeGround(110, 100, true, 0)
+  assert.equal(maps.of(second)!.groundAt(110, 100), undefined)
+  assert.equal(maps.of(first)!.groundAt(110, 100)?.isObstacle, true)
+  // It follows the unit, here by way of the editor.
+  const unit = units.remove(first)!
+  units.restore(first, { ...unit, x: 300 })
+  maps.update(0)
+  assert.deepEqual(maps.of(first)!.corner, { x: 200, z: 0 })
+  assert.equal(maps.of(first)!.groundAt(110, 100), undefined)
+  units.remove(first)
+  maps.update(0)
+  assert.equal(maps.of(first), undefined)
+})

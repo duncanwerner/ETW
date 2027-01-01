@@ -434,6 +434,7 @@ function App() {
         {(unit) => (
           <UnitPanel
             unit={unit()}
+            readMap={() => view?.localMapOf(unit().id)}
             onAdjust={adjustSelected}
             onDone={finishAdjusting}
             onRemove={removeSelected}

@@ -222,7 +222,27 @@ body {
   top: 112px;
   right: 12px;
   left: auto;
+  overflow-y: auto;
   width: 216px;
+  max-height: calc(100vh - 148px);
+}
+
+.local-map {
+  margin: 8px 0 0;
+}
+
+.local-map canvas {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #46525f;
+  border-radius: 4px;
+}
+
+.local-map figcaption {
+  margin-top: 4px;
+  color: #9aa5b1;
+  font-size: 12px;
 }
 
 .entity-panel header {

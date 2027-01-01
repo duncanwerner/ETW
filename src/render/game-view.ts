@@ -6,13 +6,14 @@ import { Craters } from '../game/craters.ts'
 import { explode } from '../game/explosions.ts'
 import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
+import { LocalMaps, type LocalMap } from '../game/local-map.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import type { PathMap } from '../world/paths.ts'
 import type { PlacementProblem } from '../world/unit-placement.ts'
 import { unitType } from '../world/unit-types.ts'
-import type { UnitStore } from '../world/units.ts'
+import type { Unit, UnitStore } from '../world/units.ts'
 import { raycastGround } from '../world/raycast.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
@@ -40,6 +41,13 @@ export interface GameViewEvents {
   onPlacement: (problem: PlacementProblem | undefined) => void
   /** Something else was selected or nothing, or what is selected changed. */
   onSelect: (selected: Selected | undefined) => void
+}
+
+/** A unit's map, with the unit itself and the seconds of game time. */
+export interface LocalMapState {
+  map: LocalMap
+  unit: Readonly<Unit>
+  now: number
 }
 
 export interface RenderStats {
@@ -80,6 +88,7 @@ export class GameView {
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
   private units: UnitStore | undefined
+  private localMaps: LocalMaps | undefined
   private unitRenderer: UnitRenderer | undefined
   private fires: Fires | undefined
   private craters: Craters | undefined
@@ -156,6 +165,7 @@ export class GameView {
     this.hemisphere = hemisphere
     this.entities = entities
     this.units = units
+    this.localMaps = new LocalMaps(units)
     this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
@@ -187,6 +197,13 @@ export class GameView {
     this.editor.settings =
       tool && tool !== 'select' ? { ...(options as Omit<ToolSettings, 'tool'>), tool } : undefined
     this.rtsCamera.leftButtonPans = this.editor.settings === undefined
+  }
+
+  /** What a unit believes about its surroundings, or undefined if there is no such unit. */
+  localMapOf(id: number): LocalMapState | undefined {
+    const unit = this.units?.get(id)
+    const map = this.localMaps?.of(id)
+    return unit && map && { unit, map, now: this.clock.seconds }
   }
 
   setOverlay(settings: OverlaySettings): void {
@@ -234,6 +251,7 @@ export class GameView {
     this.entityRenderer = undefined
     this.entities = undefined
     this.units = undefined
+    this.localMaps = undefined
     this.unitRenderer = undefined
     this.fires = undefined
     this.ground = undefined
@@ -259,6 +277,7 @@ export class GameView {
     this.editor.update(dt)
     const gameSeconds = this.clock.advance(dt)
     this.fires?.update(gameSeconds)
+    this.localMaps?.update(this.clock.seconds)
     this.updateLight()
     for (const region of this.scorch?.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)

@@ -19,9 +19,15 @@ export class GameClock {
   private currentState: ClockState = 'stopped'
   /** Hours since midnight before the first day. */
   private hours = this.settings.hour
+  private elapsed = 0
 
   get state(): ClockState {
     return this.currentState
+  }
+
+  /** Seconds of game time since the start, as the sum of what advance() returned. */
+  get seconds(): number {
+    return this.elapsed
   }
 
   /** The time of day, from 0 up to 24. */
@@ -57,6 +63,7 @@ export class GameClock {
   /** Ends the game and returns to the starting time. */
   stop(): void {
     this.currentState = 'stopped'
+    this.elapsed = 0
     this.hours = this.settings.hour
   }
 
@@ -68,6 +75,8 @@ export class GameClock {
   advance(seconds: number): number {
     if (this.currentState !== 'playing') return 0
     this.hours += (seconds * 24) / (this.settings.dayMinutes * 60)
-    return (seconds * USUAL_DAY_MINUTES) / this.settings.dayMinutes
+    const passed = (seconds * USUAL_DAY_MINUTES) / this.settings.dayMinutes
+    this.elapsed += passed
+    return passed
   }
 }

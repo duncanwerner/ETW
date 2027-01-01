@@ -1,0 +1,186 @@
+import { CELL_SIZE } from '../world/ground-grid.ts'
+import type { UnitStore } from '../world/units.ts'
+
+/** How far a unit's map reaches in each direction, in meters. */
+export const MAP_REACH = 100
+/** Cells along each side of a unit's map, which are those of the ground grid. */
+export const MAP_SIDE = (2 * MAP_REACH) / CELL_SIZE
+
+/** Seconds of game time until what was seen is no longer trusted at all. */
+export const GROUND_LASTS = 120
+export const CONTACT_LASTS = 30
+
+/** Something a unit believes, and when it was seen, in seconds of game time. */
+export interface Fact<T> {
+  value: T
+  seenAt: number
+}
+
+/**
+ * What a unit knows of another. Any fact may be missing: it can know that
+ * something is there, and not what it is or whose side it is on.
+ */
+export interface Contact {
+  /** In meters. Where it was seen, which may not be where it is. */
+  position: Fact<{ x: number; z: number }>
+  /** In meters per second. */
+  velocity?: Fact<{ x: number; z: number }>
+  type?: Fact<string>
+  team?: Fact<string>
+}
+
+/** What a sensor finds out about a unit at one moment. It may not tell everything. */
+export interface Sighting {
+  position: { x: number; z: number }
+  velocity?: { x: number; z: number }
+  type?: string
+  team?: string
+}
+
+/** How far something seen earlier can be trusted, from 1 at first to 0. */
+export function confidence(seenAt: number, now: number, lasts: number): number {
+  return Math.min(Math.max(1 - (now - seenAt) / lasts, 0), 1)
+}
+
+/**
+ * What one unit believes about its surroundings. It moves along with the unit,
+ * and only changes by what the unit's sensors report, so it can be incomplete,
+ * out of date or wrong. Units must decide by this, and not by what is true.
+ *
+ * Facts keep the time they were seen, and how far to trust them is worked out
+ * from that. Reports can come late, as by radio: newer facts always win.
+ */
+export class LocalMap {
+  /**
+   * By the id of the unit it is. That only serves to recognize it, and isn't
+   * something that the owner of the map knows.
+   */
+  readonly contacts = new Map<number, Contact>()
+  /** The first column and row of the ground grid on the map. Can be off the world. */
+  private originX: number
+  private originZ: number
+  /**
+   * When each cell was last seen, or -Infinity. A cell has the same place here
+   * wherever the map is, so that moving only has to clear what comes into reach.
+   */
+  private readonly seenAt = new Float64Array(MAP_SIDE * MAP_SIDE).fill(-Infinity)
+  private readonly obstacles = new Uint8Array(MAP_SIDE * MAP_SIDE)
+
+  /** Takes the position of its unit in meters. */
+  constructor(x: number, z: number) {
+    this.originX = originFor(x)
+    this.originZ = originFor(z)
+  }
+
+  /** The corner with the lowest coordinates, in meters. */
+  get corner(): { x: number; z: number } {
+    return { x: this.originX * CELL_SIZE, z: this.originZ * CELL_SIZE }
+  }
+
+  /** Follows the unit. Forgets the ground that is out of reach. */
+  moveTo(x: number, z: number): void {
+    const originX = originFor(x)
+    const originZ = originFor(z)
+    if (originX === this.originX && originZ === this.originZ) return
+    const isOnBoth = (cell: number, before: number) => cell >= before && cell < before + MAP_SIDE
+    for (let row = originZ; row < originZ + MAP_SIDE; row++) {
+      const isOldRow = isOnBoth(row, this.originZ)
+      for (let column = originX; column < originX + MAP_SIDE; column++) {
+        if (!isOldRow || !isOnBoth(column, this.originX)) this.seenAt[placeOf(column, row)] = -Infinity
+      }
+    }
+    this.originX = originX
+    this.originZ = originZ
+  }
+
+  /** Records whether there is an obstacle in the cell at a position in meters. */
+  seeGround(x: number, z: number, isObstacle: boolean, seenAt: number): void {
+    const place = this.find(x, z)
+    if (place === undefined || seenAt < this.seenAt[place]) return
+    this.seenAt[place] = seenAt
+    this.obstacles[place] = isObstacle ? 1 : 0
+  }
+
+  /** What is known of the cell at a position in meters, or undefined if nothing is. */
+  groundAt(x: number, z: number): { isObstacle: boolean; seenAt: number } | undefined {
+    const place = this.find(x, z)
+    if (place === undefined || this.seenAt[place] === -Infinity) return undefined
+    return { isObstacle: this.obstacles[place] === 1, seenAt: this.seenAt[place] }
+  }
+
+  /** Adds what was found out about another unit to what is known of it already. */
+  seeUnit(id: number, { position, velocity, type, team }: Sighting, seenAt: number): void {
+    const known = this.contacts.get(id)
+    this.contacts.set(id, {
+      position: newer(known?.position, position, seenAt)!,
+      velocity: newer(known?.velocity, velocity, seenAt),
+      type: newer(known?.type, type, seenAt),
+      team: newer(known?.team, team, seenAt),
+    })
+  }
+
+  /** Drops units that were last seen too long ago, or out of reach. */
+  forgetContacts(now: number): void {
+    for (const [id, { position }] of this.contacts) {
+      const { x, z } = position.value
+      const isLost = confidence(position.seenAt, now, CONTACT_LASTS) === 0
+      if (isLost || this.find(x, z) === undefined) this.contacts.delete(id)
+    }
+  }
+
+  /** Index of the cell at a position in meters, or undefined if it is out of reach. */
+  private find(x: number, z: number): number | undefined {
+    const column = Math.floor(x / CELL_SIZE)
+    const row = Math.floor(z / CELL_SIZE)
+    const isInside =
+      column >= this.originX && column < this.originX + MAP_SIDE &&
+      row >= this.originZ && row < this.originZ + MAP_SIDE
+    return isInside ? placeOf(column, row) : undefined
+  }
+}
+
+/** The maps of all units in a game. Not saved: units start without knowing anything. */
+export class LocalMaps {
+  private readonly units: UnitStore
+  private readonly maps = new Map<number, LocalMap>()
+
+  constructor(units: UnitStore) {
+    this.units = units
+  }
+
+  /** The map of a unit, or undefined if there is no such unit. */
+  of(id: number): LocalMap | undefined {
+    const unit = this.units.get(id)
+    if (!unit) return undefined
+    let map = this.maps.get(id)
+    if (!map) this.maps.set(id, (map = new LocalMap(unit.x, unit.z)))
+    return map
+  }
+
+  /** Call every frame with the seconds of game time since the start. */
+  update(now: number): void {
+    for (const [id, map] of this.maps) {
+      const unit = this.units.get(id)
+      if (!unit) {
+        this.maps.delete(id)
+        continue
+      }
+      map.moveTo(unit.x, unit.z)
+      map.forgetContacts(now)
+    }
+  }
+}
+
+function originFor(position: number): number {
+  return Math.floor(position / CELL_SIZE) - MAP_SIDE / 2
+}
+
+function placeOf(column: number, row: number): number {
+  const wrap = (cell: number) => ((cell % MAP_SIDE) + MAP_SIDE) % MAP_SIDE
+  return wrap(row) * MAP_SIDE + wrap(column)
+}
+
+function newer<T>(known: Fact<T> | undefined, value: T | undefined, seenAt: number): Fact<T> | undefined {
+  if (value === undefined || (known && known.seenAt > seenAt)) return known
+  return { value, seenAt }
+}
