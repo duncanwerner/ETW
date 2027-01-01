@@ -11,7 +11,7 @@ import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
 
 export const TOOL_IDS = [
   'select',
-  'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite',
+  'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
 /** Tools that change the map under a brush. */
@@ -44,6 +44,8 @@ export interface EditorEvents {
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
   onRamp: (size: RampSize | undefined) => void
+  /** The explode tool was used at a place, with a radius in meters. */
+  onExplode: (at: Point, radius: number) => void
 }
 
 /** A stroke in progress, whichever tool it is for. */
@@ -218,7 +220,9 @@ export class TerrainEditor {
     this.target = start
     const { pointerId } = event
     const { tool, radius, strength, eraseDensity } = this.settings
-    if (tool === 'ramp') {
+    if (tool === 'explode') {
+      this.notify.onExplode(start, radius)
+    } else if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }
     } else {
       let stroke: Stroke | undefined

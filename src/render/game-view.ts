@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
 import { Selection, type SelectedEntity } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
+import { explode } from '../game/explosions.ts'
 import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
@@ -11,8 +12,8 @@ import { raycastGround } from '../world/raycast.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
+import { EffectsRenderer } from './effects-renderer.ts'
 import { EntityRenderer } from './entity-renderer.ts'
-import { FireRenderer } from './fire-renderer.ts'
 import { createGridTexture, createSmoothTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
@@ -70,7 +71,7 @@ export class GameView {
   private entities: EntityStore | undefined
   private fires: Fires | undefined
   private entityRenderer: EntityRenderer | undefined
-  private readonly fireRenderer = new FireRenderer()
+  private readonly effectsRenderer = new EffectsRenderer()
   private readonly selectionRing = new SelectionRing()
   private terrain: Terrain | undefined
   private sea: Sea | undefined
@@ -96,7 +97,7 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    this.scene.add(this.daylight.direct, this.daylight.ambient, this.fireRenderer.group, this.selectionRing.mesh)
+    this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group, this.selectionRing.mesh)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -108,6 +109,7 @@ export class GameView {
       },
       onEdit: events.onEdit,
       onRamp: events.onRamp,
+      onExplode: this.explode,
     })
     this.selection = new Selection(canvas, this.rtsCamera.camera, {
       pick: this.pick,
@@ -142,7 +144,7 @@ export class GameView {
     this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
     this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
-    this.fireRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
+    this.effectsRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(
       heightmap, this.heightTexture, this.scorchTexture, this.editor.outline, this.groundOverlay,
     )
@@ -184,7 +186,7 @@ export class GameView {
     this.selection.dispose()
     this.selectionRing.dispose()
     this.removeMap()
-    this.fireRenderer.dispose()
+    this.effectsRenderer.dispose()
     this.groundOverlay.dispose()
     this.daylight.direct.dispose()
     this.renderer.dispose()
@@ -200,7 +202,7 @@ export class GameView {
       this.scene.remove(this.entityRenderer.group)
       this.entityRenderer.dispose()
     }
-    this.fireRenderer.setMap(undefined)
+    this.effectsRenderer.setMap(undefined)
     this.heightTexture?.dispose()
     this.scorchTexture?.dispose()
     this.entityRenderer = undefined
@@ -231,8 +233,8 @@ export class GameView {
       updateGridTexture(this.scorchTexture!, region)
     }
     this.updateEntities()
-    this.fireRenderer.group.visible = this.clock.state !== 'stopped'
-    this.fireRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
+    this.effectsRenderer.group.visible = this.clock.state !== 'stopped'
+    this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
     this.updateSelection()
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
@@ -252,6 +254,12 @@ export class GameView {
     const { camera, state } = this.rtsCamera
     const extent = { width, depth, ...this.heightmap.heightRange() }
     this.sunShadow.update(this.daylight.direction, camera, state.distance, extent)
+  }
+
+  private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {
+    if (!this.entities || !this.scorch) return
+    explode({ entities: this.entities, scorch: this.scorch }, { x, z }, radius)
+    this.effectsRenderer.explode(x, z, radius)
   }
 
   /** Finds what was clicked. Entities behind a hill don't count. */

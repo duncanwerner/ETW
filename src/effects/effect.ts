@@ -88,6 +88,8 @@ export interface Particle {
   life: number
   rotation: number
   spin: number
+  /** For rings: how much the ground rises per meter toward +x and +z. */
+  slope?: { x: number; z: number }
   /** Picks the frame, or the starting frame of a loop, from 0 to 1. */
   phase: number
 }
@@ -99,6 +101,8 @@ export interface EffectOptions {
   amount: number
   /** Multiplies the size of rings, on top of the scale. */
   ringScale?: number
+  /** How much the ground rises per meter toward +x and +z. Rings follow it. */
+  slope?: { x: number; z: number }
 }
 
 export interface Wind {
@@ -255,6 +259,7 @@ export class Effect {
       rotation: emitter.turned ? random() * 2 * Math.PI : 0,
       spin: (random() * 2 - 1) * spin,
       phase: random(),
+      slope: emitter.ring && this.options.slope,
     })
   }
 }

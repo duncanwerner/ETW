@@ -21,6 +21,7 @@ export const TOOLS: readonly { id: Tool; label: string; gameOnly?: boolean }[] =
   { id: 'scatter', label: 'Scatter' },
   { id: 'erase', label: 'Erase' },
   { id: 'ignite', label: 'Ignite', gameOnly: true },
+  { id: 'explode', label: 'Explode', gameOnly: true },
 ]
 
 /** The shortcut of the select tool, which isn't among the numbered ones. */

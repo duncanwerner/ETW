@@ -54,6 +54,26 @@ export function igniteAlong(
   }
 }
 
+/**
+ * Gives everything combustible around a point one chance to catch fire. The
+ * spread is how far that reaches, like SPREAD_DISTANCE.
+ */
+export function igniteAround(
+  entities: EntityStore,
+  point: { x: number; z: number },
+  spread: number,
+  heat: number,
+  random: () => number = Math.random,
+): void {
+  const { x, z } = entities.fields
+  for (let slot = 0; slot < entities.count; slot++) {
+    if (!canIgnite(entities, slot)) continue
+    const distance = Math.hypot(x[slot] - point.x, z[slot] - point.z)
+    if (distance > spread * 3) continue
+    if (random() < ignitionChance(distance, spread, heat)) ignite(entities, slot, random)
+  }
+}
+
 /** Advances the fires on a map, spreads them, and burns the ground under them. */
 export class Fires {
   private readonly entities: EntityStore
@@ -137,9 +157,7 @@ export class Fires {
           for (const other of squares.get(center + row + column) ?? []) {
             const distance = Math.hypot(x[other] - x[slot], z[other] - z[slot])
             if (distance > REACH || isBurning(entities, other)) continue
-            const closeness = Math.exp(-(distance ** 2) / (2 * SPREAD_DISTANCE ** 2))
-            // The chance that something with this rate happens at least once.
-            const chance = 1 - Math.exp(-SPREAD_RATE * heat * closeness * seconds)
+            const chance = ignitionChance(distance, SPREAD_DISTANCE, SPREAD_RATE * heat * seconds)
             if (random() < chance) ignite(entities, other, random)
           }
         }
@@ -151,6 +169,15 @@ export class Fires {
 /** The share of integrity left after part of a burn, from 0 to 1. Falls evenly. */
 function integrityAfter(burned: number): number {
   return 1 - (1 - INTEGRITY_LEFT) * burned
+}
+
+/**
+ * The chance that heat sets fire to something at a distance, which falls off
+ * along a bell curve. Heat adds up: twice as much has the same chance as being
+ * exposed to it two times.
+ */
+function ignitionChance(distance: number, spread: number, heat: number): number {
+  return 1 - Math.exp(-heat * Math.exp(-(distance ** 2) / (2 * spread ** 2)))
 }
 
 function canIgnite(entities: EntityStore, slot: number): boolean {

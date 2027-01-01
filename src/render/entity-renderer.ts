@@ -30,7 +30,7 @@ interface Batch {
 
 /**
  * Draws entities in one batch per type, leaving out chunks that are off screen.
- * Leaves those that are partly burned to FireRenderer.
+ * Leaves those that are partly burned to EffectsRenderer.
  */
 export class EntityRenderer {
   readonly group = new THREE.Group()

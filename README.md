@@ -20,14 +20,14 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 8, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
 Play starts the game clock, and day and night pass with it. The day length sets the speed of the
 whole game, so fires burn faster when days are shorter. The game runs on a copy of the map:
 the editing tools still work, but Stop discards their changes and returns to the map as it was. The Ignite tool, which sets fire to trees,
-is only there during a game. Lock sun keeps the light as it is at the start while time passes.
+and the Explode tool are only there during a game. Lock sun keeps the light as it is at the start while time passes.
 
 The Select tool shows the data of the tree or rock you click, which updates during a game. It stays
 selected while you use other tools, until you press Esc.
@@ -107,10 +107,11 @@ done
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
-- `src/game/`: what happens while playing. So far the clock and fires.
+- `src/game/`: what happens while playing. So far the clock, fires and explosions.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
-  The effects lab shows all of them, and the game uses burning trees.
+  The effects lab shows all of them, and the game uses burning trees and
+  explosions.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `tests/`: unit tests for everything that works without a GPU.
 
@@ -136,7 +137,9 @@ Conventions and decisions:
   the frame rate makes no difference. `src/game/fires.ts` has the numbers to tune.
 - Burnt ground is a layer of its own, with 1m squares, that the terrain's shader reads. It is a
   record of what happened, unlike the ground grid, and isn't saved with the map.
-- `fire-renderer.ts` draws trees that are partly burned, one by one. `entity-renderer.ts` draws all
+- Explosions lower integrity by distance and strength, remove what has none left, and set fire to
+  things with the same formula that fires spread with.
+- `effects-renderer.ts` draws explosions, and trees that are partly burned, one by one. `entity-renderer.ts` draws all
   others in batches, including charred ones.
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
   shows trees charring without them.

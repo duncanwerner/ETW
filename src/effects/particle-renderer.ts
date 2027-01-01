@@ -137,6 +137,10 @@ export class ParticleRenderer {
     // Only loops continue from their last frame to their first.
     sprite[offset + 2] = typeof emitter.frames === 'number' ? 1 : 0
     sprite[offset + 3] = emitter.ring ? sampleCurve(emitter.ring, time) : 0
+    if (emitter.ring) {
+      look[offset] = particle.slope?.x ?? 0
+      look[offset + 1] = particle.slope?.z ?? 0
+    }
     if (particle.sheet === undefined) return
 
     const { index, sheet } = this.sheets.get(particle.sheet)!
@@ -175,7 +179,7 @@ const VERTEX_SHADER = /* glsl */ `
   in vec4 placement;
   // Color, opacity.
   in vec4 tint;
-  // Rotation, frame, additive, glow.
+  // Rotation, frame, additive, glow. Rings have the slope of the ground in the first two.
   in vec4 look;
   // Sheet, standing, looping, ring thickness.
   in vec4 sprite;
@@ -197,9 +201,15 @@ const VERTEX_SHADER = /* glsl */ `
     vSprite = ivec2(sheet, int(sprite.z + 0.5));
     vRing = sprite.w;
     if (vRing > 0.0) {
-      // Flat, and raised a little to stay clear of the ground.
-      vec3 ground = placement.xyz + vec3(position.x * size, 0.15, -position.y * size);
-      gl_Position = projectionMatrix * viewMatrix * vec4(ground, 1.0);
+      // Along the ground, and raised a little to stay clear of bumps in it.
+      vec2 outward = vec2(position.x, -position.y) * size;
+      float height = 0.15 + 0.01 * size + dot(outward, look.xy);
+      vec4 seen = viewMatrix * vec4(placement.xyz + vec3(outward.x, height, outward.y), 1.0);
+      gl_Position = projectionMatrix * seen;
+      // Compares depth as if it were closer, or bumps in the ground would cut pieces out.
+      float nearer = min((1.0 + 0.06 * size) / max(-seen.z, 0.001), 0.9);
+      vec4 shifted = projectionMatrix * vec4(seen.xyz * (1.0 - nearer), 1.0);
+      gl_Position.z = shifted.z / shifted.w * gl_Position.w;
       return;
     }
 
