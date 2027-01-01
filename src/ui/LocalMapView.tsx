@@ -18,6 +18,7 @@ const REDRAW_MS = 100
 const UNKNOWN = '#0d1319'
 /** Red, green and blue. They fade as the unit becomes less sure. */
 const CLEAR_GROUND = [92, 128, 102] as const
+const PATH = [206, 196, 164] as const
 const OBSTACLE = [214, 142, 54] as const
 const UNKNOWN_TEAM = '#e6e9ed'
 
@@ -66,11 +67,19 @@ function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): str
   const image = groundContext.createImageData(MAP_SIDE, MAP_SIDE)
   for (let row = 0; row < MAP_SIDE; row++) {
     for (let column = 0; column < MAP_SIDE; column++) {
-      const ground = map.groundAt(corner.x + (column + 0.5) * CELL_SIZE, corner.z + (row + 0.5) * CELL_SIZE)
-      const sure = ground ? confidence(ground.seenAt, now, GROUND_LASTS) : 0
+      const x = corner.x + (column + 0.5) * CELL_SIZE
+      const z = corner.z + (row + 0.5) * CELL_SIZE
+      const ground = map.groundAt(x, z)
+      let sure = ground ? confidence(ground.seenAt, now, GROUND_LASTS) : 0
       if (!ground || sure === 0) continue
       known++
-      const color = ground.isObstacle ? OBSTACLE : CLEAR_GROUND
+      let color: readonly number[] = ground.isObstacle ? OBSTACLE : CLEAR_GROUND
+      const path = map.pathAt(x, z)
+      const sureOfPath = path?.value ? confidence(path.seenAt, now, GROUND_LASTS) : 0
+      if (!ground.isObstacle && sureOfPath > 0) {
+        color = PATH
+        sure = sureOfPath
+      }
       image.data.set([...color, 255 * (0.15 + 0.85 * sure)], (row * MAP_SIDE + column) * 4)
     }
   }

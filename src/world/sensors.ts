@@ -24,10 +24,16 @@ export interface Sensor {
 /** A light of a unit type. Angles are as for sensors. It only works while the unit has it on. */
 export type Lamp = Pick<Sensor, 'range' | 'fieldOfView' | 'direction'>
 
-/** Ground, rocks and towers stop all of them. Some need light to see by. */
-export const SENSOR_KINDS: Record<SensorKind, { seesThroughTrees: boolean; needsLight: boolean }> = {
-  vision: { seesThroughTrees: false, needsLight: true },
-  lidar: { seesThroughTrees: true, needsLight: false },
+/**
+ * Ground, rocks and towers stop all of them. Some need light to see by. Paths are
+ * as flat as the ground around them, so sensors that only measure shapes miss them.
+ */
+export const SENSOR_KINDS: Record<
+  SensorKind,
+  { seesThroughTrees: boolean; needsLight: boolean; seesPaths: boolean }
+> = {
+  vision: { seesThroughTrees: false, needsLight: true, seesPaths: true },
+  lidar: { seesThroughTrees: true, needsLight: false, seesPaths: false },
 }
 
 /** The cone that a sensor covers in the world, at one moment or over a while. */

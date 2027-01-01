@@ -345,3 +345,18 @@ test('light goes along with its lamp, adds up, and is not kept by day', () => {
   settle()
   assert.ok(grid.lit.every((value) => value === 0))
 })
+
+test('vision notices paths and lidar does not', () => {
+  const { grid, maps, paths, add, run } = setup()
+  paths.paint({ x: 60, z: 120 }, { x: 190, z: 120 }, 2, 0.5)
+  paths.paint({ x: 60, z: 80 }, { x: 190, z: 80 }, 2, 0.5)
+  grid.update(ALL)
+  // Vision looks north, and only the turning lidar reaches south.
+  const tank = add('tank', 129, 101, NORTH)
+  run(5)
+  const map = maps.of(tank)!
+  assert.equal(map.pathAt(129, 81)?.value, true)
+  assert.equal(map.pathAt(129, 91)?.value, false)
+  assert.equal(map.groundAt(129, 121)?.isObstacle, false)
+  assert.equal(map.pathAt(129, 121), undefined)
+})

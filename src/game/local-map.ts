@@ -65,6 +65,9 @@ export class LocalMap {
    */
   private readonly seenAt = new Float64Array(MAP_SIDE * MAP_SIDE).fill(-Infinity)
   private readonly obstacles = new Uint8Array(MAP_SIDE * MAP_SIDE)
+  /** The same for paths. Apart, because not every sensor that sees a cell can tell. */
+  private readonly pathSeenAt = new Float64Array(MAP_SIDE * MAP_SIDE).fill(-Infinity)
+  private readonly paths = new Uint8Array(MAP_SIDE * MAP_SIDE)
 
   /** Takes the position of its unit in meters. */
   constructor(x: number, z: number) {
@@ -86,7 +89,9 @@ export class LocalMap {
     for (let row = originZ; row < originZ + MAP_SIDE; row++) {
       const isOldRow = isOnBoth(row, this.originZ)
       for (let column = originX; column < originX + MAP_SIDE; column++) {
-        if (!isOldRow || !isOnBoth(column, this.originX)) this.seenAt[placeOf(column, row)] = -Infinity
+        if (isOldRow && isOnBoth(column, this.originX)) continue
+        const place = placeOf(column, row)
+        this.seenAt[place] = this.pathSeenAt[place] = -Infinity
       }
     }
     this.originX = originX
@@ -106,6 +111,21 @@ export class LocalMap {
     const place = this.find(x, z)
     if (place === undefined || this.seenAt[place] === -Infinity) return undefined
     return { isObstacle: this.obstacles[place] === 1, seenAt: this.seenAt[place] }
+  }
+
+  /** Records whether the cell at a position in meters is on a path. */
+  seePath(x: number, z: number, isPath: boolean, seenAt: number): void {
+    const place = this.find(x, z)
+    if (place === undefined || seenAt < this.pathSeenAt[place]) return
+    this.pathSeenAt[place] = seenAt
+    this.paths[place] = isPath ? 1 : 0
+  }
+
+  /** Whether the cell at a position in meters is on a path, or undefined if that isn't known. */
+  pathAt(x: number, z: number): Fact<boolean> | undefined {
+    const place = this.find(x, z)
+    if (place === undefined || this.pathSeenAt[place] === -Infinity) return undefined
+    return { value: this.paths[place] === 1, seenAt: this.pathSeenAt[place] }
   }
 
   /** Adds what was found out about another unit to what is known of it already. */

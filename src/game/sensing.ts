@@ -91,10 +91,13 @@ export class Sensing {
       const { x, z } = position.value
       if (position.seenAt < before && map.groundAt(x, z)?.seenAt === last) map.contacts.delete(other)
     }
-    sweep(grid, observer, (cell) => {
+    sweep(grid, observer, (cell, seesPaths) => {
       const column = cell % grid.cellsX
       const row = (cell - column) / grid.cellsX
-      map.seeGround((column + 0.5) * CELL_SIZE, (row + 0.5) * CELL_SIZE, grid.obstacles[cell] === 1, now)
+      const x = (column + 0.5) * CELL_SIZE
+      const z = (row + 0.5) * CELL_SIZE
+      map.seeGround(x, z, grid.obstacles[cell] === 1, now)
+      if (seesPaths) map.seePath(x, z, grid.paved[cell] === 1, now)
     })
     this.turns.set(id, { last: now, before: last })
   }

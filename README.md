@@ -153,7 +153,7 @@ Conventions and decisions:
 - Vision needs light. By moonlight it reaches a fifth as far, and so does telling types and teams apart.
   Units have lamps that can be turned on. They light the ground in `src/game/light-map.ts`, once for
   everyone, so any unit sees what stands in the light. A lamp itself is seen from afar, though not whose
-  it is. Lidar needs no light.
+  it is. Lidar needs no light, but can't tell paths from other ground.
 - What sensors see is worked out in two ways, in `src/game/sight.ts`. The exact and slow one is for the
   sensor view of the selected unit, and shows what is really there. The fast one is for the game: each
   unit goes over its surroundings once for all its sensors, and each pair of units is checked once

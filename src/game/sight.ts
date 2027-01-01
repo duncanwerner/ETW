@@ -157,10 +157,10 @@ const LINES = (() => {
 })()
 
 /**
- * Visits every cell that any sensor of a unit sees, going over its surroundings
- * once for all of them. Takes the unit to be in the middle of its cell.
+ * Visits every cell that any sensor of a unit sees, with whether any would notice a
+ * path there. Goes over its surroundings once for all of them. Takes the unit to be in the middle of its cell.
  */
-export function sweep(grid: SightGrid, observer: Observer, visit: (cell: number) => void): void {
+export function sweep(grid: SightGrid, observer: Observer, visit: (cell: number, seesPaths: boolean) => void): void {
   const { id, eye, beams } = observer
   const own = grid.cellAt(observer.x, observer.z)
   if (own < 0 || beams.length === 0) return
@@ -169,14 +169,14 @@ export function sweep(grid: SightGrid, observer: Observer, visit: (cell: number)
   const ownRow = (own - ownColumn) / cellsX
   const range = Math.max(...beams.map(({ sensor }) => sensor.range))
   const cones = beams.map(({ sensor, reach, direction, width }) => ({
-    seesThroughTrees: SENSOR_KINDS[sensor.kind].seesThroughTrees,
+    ...SENSOR_KINDS[sensor.kind],
     range: sensor.range,
     reach,
     aheadX: Math.sin(direction) * CELL_SIZE,
     aheadZ: -Math.cos(direction) * CELL_SIZE,
     minAhead: minAhead(width),
   }))
-  visit(own)
+  visit(own, cones.some((cone) => cone.seesPaths))
   for (let line = 0; line < LINES.starts.length - 1; line++) {
     // The steepest view that is blocked so far, for sensors that trees stop and for others.
     let horizon = -Infinity
@@ -197,14 +197,17 @@ export function sweep(grid: SightGrid, observer: Observer, visit: (cell: number)
         const isSeen = (Math.max(ground + TOLERANCE, topWithTrees) - eye) / distance >= horizon
         const isSeenThroughTrees = (Math.max(ground + TOLERANCE, top) - eye) / distance >= horizonThroughTrees
         if (isSeen || isSeenThroughTrees) {
+          let isCovered = false
+          let seesPaths = false
           for (const cone of cones) {
             if (distance > cone.range || (distance > cone.reach && lit[cell] === 0)) continue
             if (!(cone.seesThroughTrees ? isSeenThroughTrees : isSeen)) continue
             const ahead = LINES.columns[i] * cone.aheadX + LINES.rows[i] * cone.aheadZ
             if (ahead < distance * cone.minAhead) continue
-            visit(cell)
-            break
+            isCovered = true
+            seesPaths ||= cone.seesPaths
           }
+          if (isCovered) visit(cell, seesPaths)
         }
       }
       horizon = Math.max(horizon, (topWithTrees - eye) / distance)

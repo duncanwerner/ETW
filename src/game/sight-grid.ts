@@ -2,6 +2,7 @@ import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
 import { SEA_LEVEL, type Heightmap, type Region } from '../world/heightmap.ts'
+import type { PathMap } from '../world/paths.ts'
 import { unitType } from '../world/unit-types.ts'
 import type { UnitStore } from '../world/units.ts'
 
@@ -13,6 +14,7 @@ export class SightGrid {
   readonly heightmap: Heightmap
   readonly entities: EntityStore
   readonly units: UnitStore
+  readonly paths: PathMap
   readonly cellsX: number
   readonly cellsZ: number
   /** Height of the ground or sea in the middle of each cell, or -Infinity where there is none. */
@@ -23,6 +25,8 @@ export class SightGrid {
   readonly trees: Float32Array
   /** For each cell, 1 if something in it stops units, otherwise 0. */
   readonly obstacles: Uint8Array
+  /** For each cell, 1 if at least half of it is path, otherwise 0. */
+  readonly paved: Uint8Array
   /** The light of lamps on each cell, from 0 to 255. See LightMap. */
   readonly lit: Uint8Array<ArrayBuffer>
   /** The light of the sky, as a share of daylight. */
@@ -30,10 +34,16 @@ export class SightGrid {
   /** Increases with every update. */
   revision = 0
 
-  constructor({ heightmap, entities, units }: { heightmap: Heightmap; entities: EntityStore; units: UnitStore }) {
+  constructor({ heightmap, entities, units, paths }: {
+    heightmap: Heightmap
+    entities: EntityStore
+    units: UnitStore
+    paths: PathMap
+  }) {
     this.heightmap = heightmap
     this.entities = entities
     this.units = units
+    this.paths = paths
     this.cellsX = entities.cellsX
     this.cellsZ = entities.cellsZ
     const count = this.cellsX * this.cellsZ
@@ -41,6 +51,7 @@ export class SightGrid {
     this.solid = new Float32Array(count)
     this.trees = new Float32Array(count)
     this.obstacles = new Uint8Array(count)
+    this.paved = new Uint8Array(count)
     this.lit = new Uint8Array(count)
     this.update({ x0: 0, z0: 0, x1: this.cellsX - 1, z1: this.cellsZ - 1 })
   }
@@ -53,7 +64,7 @@ export class SightGrid {
     return row * this.cellsX + column
   }
 
-  /** Measures again after the ground, entities or towers in some cells changed. */
+  /** Measures again after the ground, entities, towers or paths in some cells changed. */
   update({ x0, z0, x1, z1 }: Region): void {
     this.revision++
     const { heightmap, entities, units } = this
@@ -66,6 +77,7 @@ export class SightGrid {
         const z = (row + 0.5) * CELL_SIZE
         this.surface[cell] = heightmap.contains(x, z) ? this.surfaceAt(x, z) : -Infinity
         this.solid[cell] = this.trees[cell] = -Infinity
+        this.paved[cell] = this.isPaved(x, z) ? 1 : 0
         this.obstacles[cell] = entities.isBlocked(cell) || units.isBlocked(cell) ? 1 : 0
         const id = entities.occupants[cell]
         if (id !== 0) {
@@ -86,6 +98,13 @@ export class SightGrid {
   /** Height of the ground or sea at a position in meters. */
   surfaceAt(x: number, z: number): number {
     return Math.max(this.heightmap.heightAt(x, z), SEA_LEVEL)
+  }
+
+  /** Takes the middle of a cell, where four squares of the path layer meet. */
+  private isPaved(x: number, z: number): boolean {
+    let squares = 0
+    for (const dx of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) if (this.paths.isPath(x + dx, z + dz)) squares++
+    return squares >= 2
   }
 
   private topOf(id: number): { height: number; isTree: boolean } {

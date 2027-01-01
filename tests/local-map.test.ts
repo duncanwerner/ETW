@@ -90,3 +90,17 @@ test('each unit has its own map, which goes when it does', () => {
   maps.update(0)
   assert.equal(maps.of(first), undefined)
 })
+
+test('paths are known apart from the rest of the ground', () => {
+  const map = new LocalMap(100, 100)
+  map.seeGround(110, 100, false, 1)
+  assert.equal(map.pathAt(110, 100), undefined)
+  map.seePath(110, 100, true, 2)
+  map.seeGround(110, 100, false, 9)
+  assert.deepEqual(map.pathAt(110, 100), { value: true, seenAt: 2 })
+  map.seePath(110, 100, false, 1)
+  assert.equal(map.pathAt(110, 100)?.value, true, 'older news')
+  map.moveTo(300, 100)
+  map.moveTo(100, 100)
+  assert.equal(map.pathAt(110, 100), undefined)
+})

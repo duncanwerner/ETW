@@ -12,6 +12,7 @@ import { Sensing } from '../game/sensing.ts'
 import { SightGrid } from '../game/sight-grid.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
+import { SQUARE_SIZE } from '../world/ground-layer.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import type { PathMap } from '../world/paths.ts'
 import type { PlacementProblem } from '../world/unit-placement.ts'
@@ -298,6 +299,9 @@ export class GameView {
     }
     for (const region of this.paths?.takeChanges() ?? []) {
       updateGridTexture(this.pathTexture!, region)
+      // Two squares of the layer along each side of a cell.
+      const cell = (square: number) => Math.floor((square * SQUARE_SIZE) / CELL_SIZE)
+      this.sight?.update({ x0: cell(region.x0), z0: cell(region.z0), x1: cell(region.x1), z1: cell(region.z1) })
     }
     this.updateEntities()
     if (this.lights) {
