@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DEFAULT_HEMISPHERE, type Hemisphere } from '../world/map-store.ts'
 
 /** How high the sun stands at noon. */
 const PATH_TILT = THREE.MathUtils.degToRad(61)
@@ -18,9 +19,10 @@ const GROUND_NIGHT = new THREE.Color(0x1c2233)
 
 /**
  * Lights the scene for a time of day. The sun rises at 6:00 in the east (+x),
- * passes north (-z) of overhead at noon, and sets at 18:00 in the west. The
- * moon is always opposite. One light serves as both: it is dark whenever they
- * trade places at the horizon, so the switch can't be seen.
+ * passes overhead to the south (+z) at noon, or to the north in the southern
+ * hemisphere, and sets at 18:00 in the west. The moon is always opposite. One
+ * light serves as both: it is dark whenever they trade places at the horizon,
+ * so the switch can't be seen.
  */
 export class Daylight {
   /** Unit vector toward the sun or the moon, whichever is up. */
@@ -31,12 +33,13 @@ export class Daylight {
   readonly ambient = new THREE.HemisphereLight()
 
   /** Sets the time of day in hours, from 0 to 24. */
-  setHour(hour: number): void {
+  setHour(hour: number, hemisphere: Hemisphere = DEFAULT_HEMISPHERE): void {
+    const south = hemisphere === 'northern' ? 1 : -1
     const angle = ((hour - 6) / 12) * Math.PI
     const sun = this.direction.set(
       Math.cos(angle),
       Math.sin(angle) * Math.sin(PATH_TILT),
-      -Math.sin(angle) * Math.cos(PATH_TILT),
+      south * Math.sin(angle) * Math.cos(PATH_TILT),
     )
     const height = sun.y
     const { smoothstep } = THREE.MathUtils

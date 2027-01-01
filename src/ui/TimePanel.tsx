@@ -44,7 +44,8 @@ export function TimePanel(props: {
   )
 }
 
-function formatHour(hour: number): string {
+/** Formats an hour of the day, such as 14.5, as 14:30. */
+export function formatHour(hour: number): string {
   const minutes = Math.floor(hour * 60) % (24 * 60)
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`

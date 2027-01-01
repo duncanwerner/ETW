@@ -1,6 +1,6 @@
 import type { SavedEntities } from './entities.ts'
 import { CHUNK_SIZE } from './heightmap.ts'
-import { fromSavedMap, toSavedMap, type GameMap } from './map-store.ts'
+import { fromSavedMap, toSavedMap, type GameMap, type Hemisphere } from './map-store.ts'
 import { MAX_SEED } from './maps.ts'
 
 // A map file is gzip data holding one line of JSON (the header), followed by
@@ -21,6 +21,7 @@ interface Header {
   /** One character per chunk, row by row: 1 where the chunk exists. */
   present: string
   seed?: number
+  hemisphere?: Hemisphere
   /** Missing from files exported before entities existed. */
   entities?: EntityHeader
 }
@@ -33,7 +34,7 @@ interface EntityHeader {
 }
 
 export async function encodeMapFile(map: GameMap): Promise<Blob> {
-  const { format, chunksX, chunksZ, present, raw, seed, entities } = toSavedMap(map)
+  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities } = toSavedMap(map)
   const header: Header = {
     type: FILE_TYPE,
     format,
@@ -41,6 +42,7 @@ export async function encodeMapFile(map: GameMap): Promise<Blob> {
     chunksZ,
     present: present.join(''),
     seed,
+    hemisphere,
     entities: entities && {
       count: entities.type.length,
       types: entities.types,
@@ -85,6 +87,7 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
     present: Uint8Array.from(header.present, Number),
     raw,
     seed: header.seed,
+    hemisphere: header.hemisphere,
     entities,
   })
 }
@@ -104,7 +107,8 @@ function readEntities(
 
 function isHeader(value: unknown): value is Header {
   if (typeof value !== 'object' || value === null) return false
-  const { type, format, chunksX, chunksZ, present, seed, entities } = value as Record<string, unknown>
+  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities } =
+    value as Record<string, unknown>
   const isSide = (side: unknown): side is number =>
     Number.isInteger(side) && Number(side) >= 1 && Number(side) <= MAX_CHUNKS_PER_SIDE
   const isSeed = (seed: unknown) =>
@@ -114,6 +118,7 @@ function isHeader(value: unknown): value is Header {
     isSide(chunksX) && isSide(chunksZ) &&
     typeof present === 'string' && /^[01]*$/.test(present) && present.length === chunksX * chunksZ &&
     (seed === undefined || isSeed(seed)) &&
+    (hemisphere === undefined || hemisphere === 'northern' || hemisphere === 'southern') &&
     (entities === undefined || isEntityHeader(entities))
   )
 }

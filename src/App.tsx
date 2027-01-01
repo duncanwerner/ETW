@@ -12,6 +12,8 @@ import {
   type OverlaySettings,
   type TimeSettings,
 } from './settings.ts'
+import { Clock } from './ui/Clock.tsx'
+import { Compass } from './ui/Compass.tsx'
 import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
@@ -19,6 +21,7 @@ import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { TimePanel } from './ui/TimePanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
+import { DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.ts'
 import { generateMap, MAP_SHAPES } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
 
@@ -32,6 +35,7 @@ function App() {
   let saveFailed = false
   const [stats, setStats] = createSignal<RenderStats>()
   const [map, setMap] = createSignal<OpenMap>()
+  const [hemisphere, setHemisphere] = createSignal<Hemisphere>(DEFAULT_HEMISPHERE)
   const [ramp, setRamp] = createSignal<RampSize>()
   const [error, setError] = createSignal<string>()
   const [history, setHistory] = createSignal({ canUndo: false, canRedo: false })
@@ -47,6 +51,9 @@ function App() {
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
   const [time, setTime] = createSignal<TimeSettings>(settings.time)
+  // These follow the view every frame, unlike the settings above.
+  const [hour, setHour] = createSignal(settings.time.hour)
+  const [yaw, setYaw] = createSignal(settings.camera?.yaw ?? 0)
 
   const save = async () => {
     if (!view || !current) return
@@ -74,6 +81,7 @@ function App() {
   const show = (next: OpenMap, camera?: CameraState) => {
     current = next
     setMap(next)
+    setHemisphere(next.hemisphere)
     view?.setMap(next, camera)
     showHistory()
     setError(undefined)
@@ -147,6 +155,13 @@ function App() {
     view?.setTime(settings.time)
   }
 
+  const updateHemisphere = (hemisphere: Hemisphere) => {
+    if (!current) return
+    current.hemisphere = hemisphere
+    setHemisphere(hemisphere)
+    view?.setHemisphere(hemisphere)
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey) return
     const key = event.key.toLowerCase()
@@ -174,6 +189,10 @@ function App() {
       onStats: (latest) => {
         setStats(latest)
         if (settings.time.running) updateTime({})
+      },
+      onFrame: (hour, yaw) => {
+        setHour(hour)
+        setYaw(yaw)
       },
       onRamp: setRamp,
       onEdit: () => {
@@ -250,6 +269,19 @@ function App() {
           Contours (5m / 25m)
         </label>
         <TimePanel time={time()} onChange={updateTime} />
+        <label class="toggle">
+          Hemisphere
+          <select
+            value={hemisphere()}
+            onChange={(e) => {
+              updateHemisphere(e.currentTarget.value as Hemisphere)
+              e.currentTarget.blur() // Gives the keyboard back to the camera.
+            }}
+          >
+            <option value="northern">Northern</option>
+            <option value="southern">Southern</option>
+          </select>
+        </label>
         <OverlayPanel overlay={overlay()} onChange={updateOverlay} />
         <EditPanel
           brush={brush()}
@@ -264,6 +296,10 @@ function App() {
         />
         <Show when={error()}>{(message) => <p class="error">{message()}</p>}</Show>
         <Show when={stats()}>{(latest) => <StatsOverlay stats={latest()} />}</Show>
+      </div>
+      <div class="instruments">
+        <Clock hour={hour()} />
+        <Compass yaw={yaw()} />
       </div>
     </>
   )

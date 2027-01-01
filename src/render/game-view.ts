@@ -4,7 +4,7 @@ import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terra
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
-import type { GameMap } from '../world/map-store.ts'
+import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { Daylight } from './daylight.ts'
 import { EntityRenderer } from './entity-renderer.ts'
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
@@ -16,6 +16,8 @@ import { Terrain } from './terrain.ts'
 
 export interface GameViewEvents {
   onStats: (stats: RenderStats) => void
+  /** Called every frame with the time of day and the camera's rotation. */
+  onFrame: (hour: number, yaw: number) => void
   /** The terrain was edited, or its undo history changed. */
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
@@ -42,7 +44,8 @@ export class GameView {
   private readonly scene = new THREE.Scene()
   private readonly rtsCamera: RtsCamera
   private readonly resizeObserver: ResizeObserver
-  private readonly onStats: (stats: RenderStats) => void
+  private readonly onStats: GameViewEvents['onStats']
+  private readonly onFrame: GameViewEvents['onFrame']
   private heightTexture: THREE.DataTexture | undefined
   private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
@@ -54,6 +57,7 @@ export class GameView {
   private readonly daylight = new Daylight()
   private readonly sunShadow = new SunShadow(this.daylight.direct)
   private heightmap: Heightmap | undefined
+  private hemisphere = DEFAULT_HEMISPHERE
   private time: TimeSettings = { hour: 12, running: false, dayMinutes: 10 }
   private lastFrame = performance.now()
   private statsStart = this.lastFrame
@@ -62,6 +66,7 @@ export class GameView {
 
   constructor(canvas: HTMLCanvasElement, events: GameViewEvents) {
     this.onStats = events.onStats
+    this.onFrame = events.onFrame
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -99,7 +104,7 @@ export class GameView {
   }
 
   /** Shows a map, from the given camera position or else its center. */
-  setMap({ heightmap, entities }: GameMap, camera?: CameraState): void {
+  setMap({ heightmap, entities, hemisphere = DEFAULT_HEMISPHERE }: GameMap, camera?: CameraState): void {
     this.removeMap()
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
@@ -107,6 +112,7 @@ export class GameView {
     this.groundOverlay.setMap(this.ground, entities)
     entities.takeChanges() // Everything so far is about to be drawn anyway.
     this.heightmap = heightmap
+    this.hemisphere = hemisphere
     this.entities = entities
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.terrain = new Terrain(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
@@ -130,6 +136,10 @@ export class GameView {
   /** The current time of day, in hours. */
   get hour(): number {
     return this.time.hour
+  }
+
+  setHemisphere(hemisphere: Hemisphere): void {
+    this.hemisphere = hemisphere
   }
 
   setTime(settings: TimeSettings): void {
@@ -186,6 +196,7 @@ export class GameView {
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)
+    this.onFrame(this.time.hour, this.rtsCamera.state.yaw)
 
     const end = performance.now()
     this.frames++
@@ -196,7 +207,7 @@ export class GameView {
   private updateLight(dt: number): void {
     const { running, dayMinutes } = this.time
     if (running) this.time.hour = (this.time.hour + (dt * 24) / (dayMinutes * 60)) % 24
-    this.daylight.setHour(this.time.hour)
+    this.daylight.setHour(this.time.hour, this.hemisphere)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Daylight } from '../src/render/daylight.ts'
+import type { Hemisphere } from '../src/world/map-store.ts'
 
-function at(hour: number) {
+function at(hour: number, hemisphere?: Hemisphere) {
   const daylight = new Daylight()
-  daylight.setHour(hour)
+  daylight.setHour(hour, hemisphere)
   const { direct, ambient, direction } = daylight
   return { direct: direct.intensity, ambient: ambient.intensity, color: direct.color, position: direction }
 }
@@ -13,6 +14,14 @@ test('the sun rises in the east, is highest at noon and sets in the west', () =>
   assert.ok(at(8).position.x > 0.5)
   assert.ok(at(16).position.x < -0.5)
   for (const hour of [7, 10, 14, 17]) assert.ok(at(hour).position.y < at(12).position.y)
+})
+
+test('the noon sun is south in the northern hemisphere, and north in the southern', () => {
+  const north = at(12, 'northern').position
+  const south = at(12, 'southern').position
+  assert.ok(north.z > 0.4 && south.z < -0.4)
+  assert.equal(north.y, south.y)
+  assert.ok(at(8, 'northern').position.x > 0.5)
 })
 
 test('light always comes from above, and night is darker but not black', () => {

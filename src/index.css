@@ -217,3 +217,86 @@ body {
 .legend .occupied {
   --swatch: #f6b13c;
 }
+
+.instruments {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  /* Lets the map be dragged from here too. */
+  pointer-events: none;
+}
+
+.instruments svg {
+  width: 88px;
+  height: 88px;
+}
+
+.instruments .face {
+  fill: rgb(16 21 28 / 80%);
+  stroke: #46525f;
+  stroke-width: 1.5;
+}
+
+.instruments line {
+  stroke: #e6e9ed;
+  stroke-linecap: round;
+}
+
+.instruments .mark {
+  stroke: #9aa5b1;
+  stroke-width: 2;
+}
+
+.instruments .hour-hand {
+  stroke-width: 4.5;
+}
+
+.instruments .minute-hand {
+  stroke-width: 2.5;
+}
+
+.instruments .pivot {
+  fill: #e6e9ed;
+}
+
+.instruments .sun {
+  fill: #f6c64f;
+}
+
+.instruments .moon {
+  fill: #a9bfe6;
+}
+
+.instruments .minor-point {
+  fill: #5d6b7a;
+}
+
+.instruments .light {
+  fill: #e6e9ed;
+}
+
+.instruments .dark {
+  fill: #8d99a6;
+}
+
+.instruments .north .light {
+  fill: #ff7a66;
+}
+
+.instruments .north .dark {
+  fill: #c9402f;
+}
+
+.instruments text {
+  fill: #e6e9ed;
+  font-size: 13px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.instruments .north text {
+  fill: #ff7a66;
+}

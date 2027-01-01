@@ -1,12 +1,19 @@
 import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 
+/** Decides whether the sun passes through the south or the north at noon. */
+export type Hemisphere = 'northern' | 'southern'
+
+export const DEFAULT_HEMISPHERE: Hemisphere = 'southern'
+
 /** A map with the details that belong to it. */
 export interface GameMap {
   heightmap: Heightmap
   entities: EntityStore
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
+  /** Missing means DEFAULT_HEMISPHERE. */
+  hemisphere?: Hemisphere
 }
 
 /**
@@ -22,6 +29,7 @@ export interface SavedMap {
   present: Uint8Array<ArrayBuffer>
   raw: Uint16Array<ArrayBuffer>
   seed?: number
+  hemisphere?: Hemisphere
   /** Missing from maps saved before entities existed. */
   entities?: SavedEntities
 }
@@ -30,24 +38,24 @@ const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, entities, seed }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, seed, hemisphere }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
     present[i] = heightmap.hasChunk(i % chunksX, Math.floor(i / chunksX)) ? 1 : 0
   }
-  return { format: 1, chunksX, chunksZ, present, raw, seed, entities: entities.toSaved() }
+  return { format: 1, chunksX, chunksZ, present, raw, seed, hemisphere, entities: entities.toSaved() }
 }
 
 export function fromSavedMap(saved: SavedMap): GameMap {
   if (saved.format !== 1) throw new Error(`Unsupported saved map format: ${saved.format}`)
-  const { chunksX, chunksZ, present, raw, seed } = saved
+  const { chunksX, chunksZ, present, raw, seed, hemisphere } = saved
   const heightmap = new Heightmap(chunksX, chunksZ, (cx, cz) => present[cz * chunksX + cx] === 1)
   heightmap.load(raw)
   const entities = saved.entities
     ? EntityStore.fromSaved(heightmap, saved.entities)
     : new EntityStore(heightmap)
-  return { heightmap, entities, seed }
+  return { heightmap, entities, seed, hemisphere }
 }
 
 /** Reads the current map, or undefined if none was ever saved. */
