@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EntityStore } from '../src/world/entities.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
-import { fromSavedMap, toSavedMap } from '../src/world/map-store.ts'
+import { copyMap, fromSavedMap, toSavedMap } from '../src/world/map-store.ts'
 
 test('a saved map keeps its heights, shape and chunk bounds', () => {
   const map = new Heightmap(3, 2, (cx, cz) => cx < 1 || cz === 1)
@@ -20,6 +20,22 @@ test('a saved map keeps its heights, shape and chunk bounds', () => {
   for (let cz = 0; cz < 2; cz++) {
     for (let cx = 0; cx < 3; cx++) assert.equal(copy.hasChunk(cx, cz), map.hasChunk(cx, cz))
   }
+})
+
+test('changing a copy of a map leaves the original alone', () => {
+  const heightmap = new Heightmap(1, 1, () => true)
+  const entities = new EntityStore(heightmap)
+  const id = entities.add({ type: 'medium rock', x: 5, z: 6 })
+  const original = { heightmap, entities, seed: 7 }
+  const before = structuredClone(toSavedMap(original))
+  const copy = copyMap(original)
+  assert.deepEqual(toSavedMap(copy), before)
+
+  copy.heightmap.fill(() => 20)
+  copy.entities.clear()
+  copy.entities.add({ type: 'dead tree', x: 9, z: 9 })
+  assert.deepEqual(toSavedMap(original), before)
+  assert.ok(entities.has(id))
 })
 
 test('damaged or unknown saves are rejected', () => {

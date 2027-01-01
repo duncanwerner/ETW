@@ -1,6 +1,7 @@
 import { createSignal, onSettled, Show } from 'solid-js'
 import type { ScatterSettings } from './editor/scatterer.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
+import type { ClockSettings, ClockState } from './game/game-clock.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
 import {
   loadSettings,
@@ -10,18 +11,18 @@ import {
   type BrushSettings,
   type CameraState,
   type OverlaySettings,
-  type TimeSettings,
 } from './settings.ts'
 import { Clock } from './ui/Clock.tsx'
 import { Compass } from './ui/Compass.tsx'
 import { EditPanel, TOOLS } from './ui/EditPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
+import { PlayControls } from './ui/PlayControls.tsx'
 import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { TimePanel } from './ui/TimePanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
-import { DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.ts'
+import { copyMap, DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.ts'
 import { generateMap, MAP_SHAPES } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
 
@@ -31,6 +32,7 @@ function App() {
   let canvas!: HTMLCanvasElement
   let fileInput!: HTMLInputElement
   let view: GameView | undefined
+  /** The map being edited. Games run on a copy, so this is what gets saved. */
   let current: OpenMap | undefined
   let saveFailed = false
   const [stats, setStats] = createSignal<RenderStats>()
@@ -45,14 +47,17 @@ function App() {
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
-    time: { hour: 14.5, running: false, dayMinutes: 10 },
+    time: { hour: 14.5, dayMinutes: 10 },
   })
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
-  const [time, setTime] = createSignal<TimeSettings>(settings.time)
+  const [time, setTime] = createSignal<ClockSettings>(settings.time)
+  const [clockState, setClockState] = createSignal<ClockState>('stopped')
+  const inGame = () => clockState() !== 'stopped'
   // These follow the view every frame, unlike the settings above.
   const [hour, setHour] = createSignal(settings.time.hour)
+  const [day, setDay] = createSignal(1)
   const [yaw, setYaw] = createSignal(settings.camera?.yaw ?? 0)
 
   const save = async () => {
@@ -82,10 +87,37 @@ function App() {
     current = next
     setMap(next)
     setHemisphere(next.hemisphere)
+    view?.clock.stop()
+    setClockState('stopped')
     view?.setMap(next, camera)
     showHistory()
     setError(undefined)
     autosave()
+  }
+
+  const play = () => {
+    if (!view || !current) return
+    if (view.clock.state === 'stopped') {
+      if (view.editor.isEditing) return
+      view.setMap(copyMap(current), view.cameraState)
+      showHistory()
+    }
+    view.clock.play()
+    setClockState(view.clock.state)
+  }
+
+  const pause = () => {
+    if (!view) return
+    view.clock.pause()
+    setClockState(view.clock.state)
+  }
+
+  const stop = () => {
+    if (!view || !current || view.clock.state === 'stopped') return
+    view.clock.stop()
+    setClockState(view.clock.state)
+    view.setMap(current, view.cameraState)
+    showHistory()
   }
 
   const loadMap = async () => {
@@ -147,12 +179,10 @@ function App() {
     view?.setOverlay(settings.overlay)
   }
 
-  const updateTime = (change: Partial<TimeSettings>) => {
-    // The clock may have moved on since it was last copied from the view.
-    const hour = settings.time.running && view ? view.hour : settings.time.hour
-    settings.time = { ...settings.time, hour, ...change }
+  const updateTime = (change: Partial<ClockSettings>) => {
+    settings.time = { ...settings.time, ...change }
     setTime(settings.time)
-    view?.setTime(settings.time)
+    view?.clock.configure(settings.time)
   }
 
   const updateHemisphere = (hemisphere: Hemisphere) => {
@@ -186,12 +216,10 @@ function App() {
 
   onSettled(() => {
     view = new GameView(canvas, {
-      onStats: (latest) => {
-        setStats(latest)
-        if (settings.time.running) updateTime({})
-      },
-      onFrame: (hour, yaw) => {
-        setHour(hour)
+      onStats: setStats,
+      onFrame: (clock, yaw) => {
+        setHour(clock.hour)
+        setDay(clock.day)
         setYaw(yaw)
       },
       onRamp: setRamp,
@@ -201,7 +229,7 @@ function App() {
       },
     })
     updateBrush({})
-    view.setTime(settings.time)
+    updateTime({})
     updateScatter({})
     updateOverlay({})
     view.setContours(settings.showContours)
@@ -241,11 +269,15 @@ function App() {
           )}
         </Show>
         <div class="buttons">
-          <NewMapButton seed={map()?.seed} onCreate={(created) => show(new OpenMap(created))} />
-          <button type="button" onClick={() => void exportMap()}>
+          <NewMapButton
+            seed={map()?.seed}
+            disabled={inGame()}
+            onCreate={(created) => show(new OpenMap(created))}
+          />
+          <button type="button" disabled={inGame()} onClick={() => void exportMap()}>
             Export
           </button>
-          <button type="button" onClick={() => fileInput.click()}>
+          <button type="button" disabled={inGame()} onClick={() => fileInput.click()}>
             Import
           </button>
         </div>
@@ -268,11 +300,15 @@ function App() {
           />
           Contours (5m / 25m)
         </label>
-        <TimePanel time={time()} onChange={updateTime} />
+        {/* The starting time has no effect during a game. */}
+        <Show when={!inGame()}>
+          <TimePanel hour={time().hour} onChange={(hour) => updateTime({ hour })} />
+        </Show>
         <label class="toggle">
           Hemisphere
           <select
             value={hemisphere()}
+            disabled={inGame()}
             onChange={(e) => {
               updateHemisphere(e.currentTarget.value as Hemisphere)
               e.currentTarget.blur() // Gives the keyboard back to the camera.
@@ -297,6 +333,17 @@ function App() {
         <Show when={error()}>{(message) => <p class="error">{message()}</p>}</Show>
         <Show when={stats()}>{(latest) => <StatsOverlay stats={latest()} />}</Show>
       </div>
+      <PlayControls
+        state={clockState()}
+        ready={map() !== undefined}
+        day={day()}
+        hour={hour()}
+        onPlay={play}
+        onPause={pause}
+        dayMinutes={time().dayMinutes}
+        onStop={stop}
+        onDayMinutes={(dayMinutes) => updateTime({ dayMinutes })}
+      />
       <div class="instruments">
         <Clock hour={hour()} />
         <Compass yaw={yaw()} />

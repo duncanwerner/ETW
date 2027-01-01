@@ -1,5 +1,6 @@
 import type { ScatterSettings } from './editor/scatterer.ts'
 import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
+import type { ClockSettings } from './game/game-clock.ts'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 
 /** View state that survives a page refresh, kept in the browser's localStorage. */
@@ -8,7 +9,7 @@ export interface Settings {
   brush: BrushSettings
   scatter: ScatterSettings
   overlay: OverlaySettings
-  time: TimeSettings
+  time: ClockSettings
   /** Absent until a camera has been saved for the current map. */
   camera?: CameraState
 }
@@ -31,15 +32,6 @@ export interface OverlaySettings {
   maxSlope: number
   /** Deepest usable water, in meters. */
   maxDepth: number
-}
-
-export interface TimeSettings {
-  /** Time of day, from 0 up to 24. */
-  hour: number
-  /** Whether time passes. */
-  running: boolean
-  /** Real minutes that a full day and night take. */
-  dayMinutes: number
 }
 
 export const MIN_DAY_MINUTES = 1
@@ -140,12 +132,11 @@ function isOverlay(value: unknown): value is OverlaySettings {
   return typeof visible === 'boolean' && Number.isFinite(maxSlope) && Number.isFinite(maxDepth)
 }
 
-function isTime(value: unknown): value is TimeSettings {
+function isTime(value: unknown): value is ClockSettings {
   if (typeof value !== 'object' || value === null) return false
-  const { hour, running, dayMinutes } = value as Record<string, unknown>
+  const { hour, dayMinutes } = value as Record<string, unknown>
   return (
     typeof hour === 'number' && hour >= 0 && hour < 24 &&
-    typeof running === 'boolean' &&
     typeof dayMinutes === 'number' && dayMinutes >= MIN_DAY_MINUTES && dayMinutes <= MAX_DAY_MINUTES
   )
 }

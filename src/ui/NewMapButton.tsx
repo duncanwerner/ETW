@@ -7,6 +7,7 @@ import { createFlatMap, FLAT_MAP_SIZE, generateMap, MAP_SHAPES, MAX_SEED } from 
 export function NewMapButton(props: {
   /** The current map's seed, offered as a starting point. */
   seed: number | undefined
+  disabled: boolean
   onCreate: (map: GameMap) => void
 }) {
   let dialog!: HTMLDialogElement
@@ -34,7 +35,7 @@ export function NewMapButton(props: {
 
   return (
     <>
-      <button type="button" onClick={open}>
+      <button type="button" disabled={props.disabled} onClick={open}>
         New map
       </button>
       <dialog

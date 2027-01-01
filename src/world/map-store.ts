@@ -58,6 +58,12 @@ export function fromSavedMap(saved: SavedMap): GameMap {
   return { heightmap, entities, seed, hemisphere }
 }
 
+/** Makes a separate copy of a map, so that changing either leaves the other alone. */
+export function copyMap(map: GameMap): GameMap {
+  // Both steps copy whatever can change.
+  return fromSavedMap(toSavedMap(map))
+}
+
 /** Reads the current map, or undefined if none was ever saved. */
 export async function readCurrentMap(): Promise<GameMap | undefined> {
   const saved = await read(CURRENT)

@@ -64,6 +64,8 @@ export class TerrainEditor {
   private readonly lastView = new THREE.Matrix4()
   private heightmap: Heightmap | undefined
   private history = new History()
+  /** Undo histories by map, so that they survive playing on a copy of it. */
+  private readonly histories = new WeakMap<Heightmap, History>()
   private sculptor: Sculptor | undefined
   private scatterer: Scatterer | undefined
   private pointer: THREE.Vector2 | undefined
@@ -100,10 +102,11 @@ export class TerrainEditor {
     return !this.isEditing && this.history.canRedo
   }
 
-  /** Switches to another map, which starts with an empty undo history. */
+  /** Switches to another map. Returning to an earlier one brings back its undo history. */
   setMap(map: { heightmap: Heightmap; entities: EntityStore; ground: GroundGrid }): void {
     this.heightmap = map.heightmap
-    this.history = new History()
+    this.history = this.histories.get(map.heightmap) ?? new History()
+    this.histories.set(map.heightmap, this.history)
     this.sculptor = new Sculptor(map.heightmap, this.history)
     this.scatterer = new Scatterer(map, this.history)
     this.stroke = undefined

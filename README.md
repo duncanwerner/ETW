@@ -24,6 +24,9 @@ reach the dev server, including the source code, so stop it when you are done.
 | Brush size | | [ and ] |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
+Play starts the game clock, and day and night pass with it. The game runs on a copy of the map:
+the editing tools still work, but Stop discards their changes and returns to the map as it was.
+
 The current map is saved in the browser as you work. There is only one, and browsers keep it
 separately for each address, so use Export and Import to keep copies or to move a map to another
 device or address.
@@ -99,6 +102,7 @@ done
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
+- `src/game/`: what happens while playing. So far only the clock.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
   Only the effects lab uses them so far.

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import type { CameraState, OverlaySettings, TimeSettings } from '../settings.ts'
+import type { CameraState, OverlaySettings } from '../settings.ts'
 import { TerrainEditor, type RampSize, type ToolSettings } from '../editor/terrain-editor.ts'
+import { GameClock } from '../game/game-clock.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
@@ -16,8 +17,8 @@ import { Terrain } from './terrain.ts'
 
 export interface GameViewEvents {
   onStats: (stats: RenderStats) => void
-  /** Called every frame with the time of day and the camera's rotation. */
-  onFrame: (hour: number, yaw: number) => void
+  /** Called every frame with the game's clock and the camera's rotation. */
+  onFrame: (clock: GameClock, yaw: number) => void
   /** The terrain was edited, or its undo history changed. */
   onEdit: () => void
   /** The size of the ramp being dragged, or undefined when there is none. */
@@ -40,6 +41,7 @@ const STATS_INTERVAL_MS = 500
 /** Owns the three.js scene and frame loop for one canvas. */
 export class GameView {
   readonly editor: TerrainEditor
+  readonly clock = new GameClock()
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly rtsCamera: RtsCamera
@@ -58,7 +60,6 @@ export class GameView {
   private readonly sunShadow = new SunShadow(this.daylight.direct)
   private heightmap: Heightmap | undefined
   private hemisphere = DEFAULT_HEMISPHERE
-  private time: TimeSettings = { hour: 12, running: false, dayMinutes: 10 }
   private lastFrame = performance.now()
   private statsStart = this.lastFrame
   private frames = 0
@@ -133,17 +134,8 @@ export class GameView {
     this.groundOverlay.configure(settings)
   }
 
-  /** The current time of day, in hours. */
-  get hour(): number {
-    return this.time.hour
-  }
-
   setHemisphere(hemisphere: Hemisphere): void {
     this.hemisphere = hemisphere
-  }
-
-  setTime(settings: TimeSettings): void {
-    this.time = { ...settings }
   }
 
   setContours(show: boolean): void {
@@ -191,12 +183,13 @@ export class GameView {
     this.rtsCamera.followsGround = !this.editor.isEditing
     this.rtsCamera.update(dt)
     this.editor.update(dt)
-    this.updateLight(dt)
+    this.clock.advance(dt)
+    this.updateLight()
     this.updateEntities()
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
     this.renderer.render(this.scene, this.rtsCamera.camera)
-    this.onFrame(this.time.hour, this.rtsCamera.state.yaw)
+    this.onFrame(this.clock, this.rtsCamera.state.yaw)
 
     const end = performance.now()
     this.frames++
@@ -204,10 +197,8 @@ export class GameView {
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
   }
 
-  private updateLight(dt: number): void {
-    const { running, dayMinutes } = this.time
-    if (running) this.time.hour = (this.time.hour + (dt * 24) / (dayMinutes * 60)) % 24
-    this.daylight.setHour(this.time.hour, this.hemisphere)
+  private updateLight(): void {
+    this.daylight.setHour(this.clock.hour, this.hemisphere)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera
