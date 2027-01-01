@@ -35,23 +35,16 @@ game still runs, and draws gray cones instead.
 
 To get them:
 
-1. Download the **Nature Kit** from <https://kenney.nl/assets/nature-kit> (made by Kenney,
-   licensed [CC0](https://creativecommons.org/publicdomain/zero/1.0/)). This project was set up
-   with version 2.1.
-2. From the root of this repository, unpack its glTF models:
+1. Download the free Standard version of the **Stylized Nature MegaKit** from
+   <https://quaternius.com> (made by Quaternius, licensed
+   [CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
+2. From the root of this repository, unpack the models in use:
 
    ```sh
-   unzip -j path/to/kenney_nature-kit.zip 'Models/GLTF format/*.glb' License.txt -d public/placeholder
+   unzip -j 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/CommonTree_*' 'glTF/DeadTree_*' 'glTF/Rock_Medium_*' 'glTF/Bark_NormalTree*' 'glTF/Bark_DeadTree*' glTF/Leaves_NormalTree_C.png glTF/Rocks_Diffuse.png License_Standard.txt -d public/placeholder/stylized-nature
    ```
 
-3. Download the free Standard version of the **Stylized Nature MegaKit** from
-   <https://quaternius.com> (made by Quaternius, also CC0), and unpack the models in use:
-
-   ```sh
-   unzip -j 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/CommonTree_1.*' 'glTF/DeadTree_1.*' 'glTF/Bark_*' glTF/Leaves_NormalTree_C.png License_Standard.txt -d public/placeholder/stylized-nature
-   ```
-
-4. Reload the page.
+3. Reload the page.
 
 `src/world/entity-types.ts` decides which model each entity type uses.
 
@@ -97,7 +90,7 @@ Conventions and decisions:
   so map sides are multiples of that.
 - The ground grid has 2m cells. It stores facts, such as slope and height, and not whether a cell
   is passable. That depends on who is asking, so units compare the facts with their own limits.
-- Trees and rocks are entities, separate from the grid. Each has a type name, such as `tree`, which
+- Trees and rocks are entities, separate from the grid. Each has a type name, such as `common tree`, which
   decides its model and starting values. The grid only records which entity occupies a cell.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

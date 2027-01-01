@@ -7,43 +7,43 @@ const covered = (store: EntityStore, id: number) => store.occupants.filter((othe
 
 test('new entities take defaults from their type and field', () => {
   const store = setup()
-  const tree = store.get(store.add({ type: 'tree', x: 5, z: 6 }))
+  const tree = store.get(store.add({ type: 'common tree', x: 5, z: 6 }))
   assert.ok(tree)
   assert.equal(tree.integrity, 1)
   assert.ok(Math.abs(tree.strength - 0.3) < 1e-6)
-  assert.equal(store.get(store.add({ type: 'tree', x: 9, z: 6, strength: 0.5 }))?.strength, 0.5)
+  assert.equal(store.get(store.add({ type: 'common tree', x: 9, z: 6, strength: 0.5 }))?.strength, 0.5)
 })
 
 test('ids stay valid as others are removed, and are not reused', () => {
   const store = setup()
   const ids = Array.from({ length: 200 }, (_, i) =>
-    store.add({ type: 'tree', x: (i % 30) * 2 + 1, z: Math.floor(i / 30) * 2 + 1 }),
+    store.add({ type: 'common tree', x: (i % 30) * 2 + 1, z: Math.floor(i / 30) * 2 + 1 }),
   )
   for (const id of ids.slice(0, 100)) store.remove(id)
   assert.equal(store.count, 100)
   for (let i = 100; i < 200; i++) assert.equal(store.get(ids[i])?.x, (i % 30) * 2 + 1)
   assert.equal(store.get(ids[0]), undefined)
-  assert.ok(!ids.includes(store.add({ type: 'tree', x: 1, z: 1 })))
+  assert.ok(!ids.includes(store.add({ type: 'common tree', x: 1, z: 1 })))
 })
 
 test('entities occupy the cells under them until removed', () => {
   const store = setup()
-  const tree = store.add({ type: 'tree', x: 11, z: 21 })
+  const tree = store.add({ type: 'common tree', x: 11, z: 21 })
   assert.equal(store.occupants[10 * store.cellsX + 5], tree)
   assert.equal(covered(store, tree), 1)
-  const rock = store.add({ type: 'rock2', x: 40, z: 40, scale: 2 })
+  const rock = store.add({ type: 'medium rock 2', x: 40, z: 40, scale: 2 })
   assert.ok(covered(store, rock) >= 12)
-  assert.equal(store.canPlace({ type: 'tree', x: 41, z: 41 }), false)
+  assert.equal(store.canPlace({ type: 'common tree', x: 41, z: 41 }), false)
   store.remove(rock)
   assert.equal(covered(store, rock), 0)
-  assert.equal(store.canPlace({ type: 'tree', x: 41, z: 41 }), true)
-  assert.equal(store.canPlace({ type: 'tree', x: -1, z: 5 }), false)
+  assert.equal(store.canPlace({ type: 'common tree', x: 41, z: 41 }), true)
+  assert.equal(store.canPlace({ type: 'common tree', x: -1, z: 5 }), false)
 })
 
 test('removing an entity leaves the cells of an overlapping one alone', () => {
   const store = setup()
-  const first = store.add({ type: 'rock2', x: 20, z: 20 })
-  const second = store.add({ type: 'rock2', x: 21, z: 21 })
+  const first = store.add({ type: 'medium rock 2', x: 20, z: 20 })
+  const second = store.add({ type: 'medium rock 2', x: 21, z: 21 })
   const before = covered(store, first)
   store.remove(second)
   assert.equal(covered(store, first), before)
@@ -52,7 +52,7 @@ test('removing an entity leaves the cells of an overlapping one alone', () => {
 test('changes are reported once, as the cells around them', () => {
   const store = setup()
   assert.equal(store.takeChanges(), undefined)
-  store.add({ type: 'tree', x: 11, z: 21 })
+  store.add({ type: 'common tree', x: 11, z: 21 })
   const changed = store.takeChanges()
   assert.ok(changed && changed.x0 <= 5 && changed.x1 >= 5 && changed.z0 <= 10 && changed.z1 >= 10)
   assert.equal(store.takeChanges(), undefined)
@@ -61,24 +61,24 @@ test('changes are reported once, as the cells around them', () => {
 test('entities of unknown types and maps without a newer field still load', () => {
   const store = setup()
   store.add({ type: 'retired', x: 5, z: 5 })
-  store.add({ type: 'rock', x: 30, z: 5 })
+  store.add({ type: 'medium rock', x: 30, z: 5 })
   const saved = store.toSaved()
   delete saved.fields.strength
   const copy = EntityStore.fromSaved({ width: 64, depth: 64 }, saved)
-  assert.deepEqual(copy.types, ['retired', 'rock'])
+  assert.deepEqual(copy.types, ['retired', 'medium rock'])
   assert.ok(Math.abs(copy.fields.strength[1] - 0.9) < 1e-6)
 })
 
 test('trees can burn and rocks cannot', () => {
   const store = setup()
   const combustible = (type: string, x: number) => store.get(store.add({ type, x, z: 5 }))?.combustible
-  assert.deepEqual(['tree', 'tree2', 'rock', 'rock2'].map((type, i) => combustible(type, i * 10 + 5)), [1, 1, 0, 0])
+  assert.deepEqual(['common tree', 'dead tree', 'medium rock', 'medium rock 2'].map((type, i) => combustible(type, i * 10 + 5)), [1, 1, 0, 0])
 })
 
 test('an entity occupies every cell it overlaps', () => {
   const cellsAt = (x: number, z: number) => {
     const store = setup()
-    return covered(store, store.add({ type: 'tree', x, z }))
+    return covered(store, store.add({ type: 'common tree', x, z }))
   }
   assert.equal(cellsAt(11, 11), 1) // The middle of a cell, which it just fits.
   assert.equal(cellsAt(12, 11), 2) // On an edge.

@@ -8,8 +8,8 @@ test('a map survives export and import', async () => {
   const map = new Heightmap(3, 2, (cx, cz) => cx < 1 || cz === 1)
   map.fill((x, z) => x * 0.5 - z)
   const entities = new EntityStore(map)
-  entities.add({ type: 'tree', x: 5, z: 6, scale: 1.5 })
-  entities.add({ type: 'rock', x: 50, z: 90, integrity: 0.25 })
+  entities.add({ type: 'common tree', x: 5, z: 6, scale: 1.5 })
+  entities.add({ type: 'medium rock', x: 50, z: 90, integrity: 0.25 })
   const file = await encodeMapFile({ heightmap: map, entities, seed: 7, hemisphere: 'northern' })
   const { heightmap, entities: copied, seed, hemisphere } = await decodeMapFile(file)
   assert.deepEqual(copied.toSaved(), entities.toSaved())
@@ -46,7 +46,7 @@ test('files that are not valid maps are rejected', async () => {
 test('damaged entities are rejected', async () => {
   const raw = new Uint16Array(65 * 65)
   const file = (type: number, x: number) => {
-    const entities = { count: 1, types: ['tree'], fields: ['x'] }
+    const entities = { count: 1, types: ['common tree'], fields: ['x'] }
     const header = { type: 'tower-defense-map', format: 1, chunksX: 1, chunksZ: 1, present: '1', entities }
     return gzip(JSON.stringify(header), '\n', raw, new Uint16Array([type]), new Float32Array([x]))
   }

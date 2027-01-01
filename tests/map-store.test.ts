@@ -8,7 +8,7 @@ test('a saved map keeps its heights, shape and chunk bounds', () => {
   const map = new Heightmap(3, 2, (cx, cz) => cx < 1 || cz === 1)
   map.fill((x, z) => x * 0.5 - z)
   const entities = new EntityStore(map)
-  entities.add({ type: 'rock', x: 5, z: 6, integrity: 0.5 })
+  entities.add({ type: 'medium rock', x: 5, z: 6, integrity: 0.5 })
   const saved = toSavedMap({ heightmap: map, entities, seed: 7, hemisphere: 'northern' })
   const { heightmap: copy, entities: copied, seed, hemisphere } = fromSavedMap(structuredClone(saved))
   assert.equal(hemisphere, 'northern')

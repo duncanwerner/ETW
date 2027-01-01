@@ -25,50 +25,48 @@ export interface EntityType {
   }
 }
 
-/** All models are placeholders. See README.md for how to get them. */
+const commonTree = (name: string, model: string, size: number): EntityType => ({
+  name,
+  model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
+  footprint: 1,
+  defaults: { strength: 0.3, combustible: 1 },
+  scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
+})
+
+const deadTree = (name: string, model: string, size: number): EntityType => ({
+  name,
+  model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
+  footprint: 1,
+  defaults: { strength: 0.2, combustible: 1 },
+  scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
+})
+
+const mediumRock = (name: string, model: string, size: number): EntityType => ({
+  name,
+  model: { file: `placeholder/stylized-nature/${model}.gltf`, size },
+  footprint: 1.5,
+  defaults: { strength: 0.9 },
+  scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
+})
+
+/**
+ * All models are placeholders. See README.md for how to get them. Sizes keep the
+ * proportions that the variants have to each other in the kit.
+ */
 export const ENTITY_TYPES: readonly EntityType[] = [
-  {
-    name: 'tree',
-    model: { file: 'placeholder/tree_oak.glb', size: 8 },
-    footprint: 1,
-    defaults: { strength: 0.3, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
-  },
-  {
-    name: 'tree2',
-    model: { file: 'placeholder/tree_pineDefaultA.glb', size: 11 },
-    footprint: 1,
-    defaults: { strength: 0.4, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
-  },
-  {
-    name: 'common tree',
-    model: { file: 'placeholder/stylized-nature/CommonTree_1.gltf', size: 9 },
-    footprint: 1,
-    defaults: { strength: 0.3, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
-  },
-  {
-    name: 'dead tree',
-    model: { file: 'placeholder/stylized-nature/DeadTree_1.gltf', size: 9 },
-    footprint: 1,
-    defaults: { strength: 0.2, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
-  },
-  {
-    name: 'rock',
-    model: { file: 'placeholder/stone_largeA.glb', size: 4 },
-    footprint: 1.5,
-    defaults: { strength: 0.9 },
-    scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
-  },
-  {
-    name: 'rock2',
-    model: { file: 'placeholder/stone_tallB.glb', size: 5 },
-    footprint: 2,
-    defaults: { strength: 0.95 },
-    scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
-  },
+  commonTree('common tree', 'CommonTree_1', 9),
+  commonTree('common tree 2', 'CommonTree_2', 9.5),
+  commonTree('common tree 3', 'CommonTree_3', 11.7),
+  commonTree('common tree 4', 'CommonTree_4', 11.7),
+  commonTree('common tree 5', 'CommonTree_5', 8.7),
+  deadTree('dead tree', 'DeadTree_1', 9),
+  deadTree('dead tree 2', 'DeadTree_2', 10.9),
+  deadTree('dead tree 3', 'DeadTree_3', 12.6),
+  deadTree('dead tree 4', 'DeadTree_4', 12.1),
+  deadTree('dead tree 5', 'DeadTree_5', 15.6),
+  mediumRock('medium rock', 'Rock_Medium_1', 4),
+  mediumRock('medium rock 2', 'Rock_Medium_2', 3.8),
+  mediumRock('medium rock 3', 'Rock_Medium_3', 4.3),
 ]
 
 /**

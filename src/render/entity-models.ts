@@ -13,6 +13,11 @@ const loader = new GLTFLoader()
 const models = new Map<string, Promise<EntityModel>>()
 /** For models without textures, which have their colors in the geometry. */
 const paintedMaterial = new THREE.MeshLambertMaterial({ vertexColors: true })
+/**
+ * Materials with textures, by directory and name. Models from the same kit share
+ * them, so that each texture is in graphics memory once and not once per model.
+ */
+const texturedMaterials = new Map<string, THREE.Material>()
 
 /**
  * Loads the model of an entity type as a single geometry, standing on the origin
@@ -34,7 +39,7 @@ async function load(typeName: string): Promise<EntityModel> {
     if (!file) throw new Error('This entity type is not defined')
     const { scene } = await loader.loadAsync(import.meta.env.BASE_URL + file)
     const meshes = meshesIn(scene)
-    if (meshes.some(({ material }) => material.map)) return createTextured(meshes, size)
+    if (meshes.some(({ material }) => material.map)) return createTextured(meshes, size, file)
     return { geometry: normalize(flatten(meshes), size), material: paintedMaterial }
   } catch (error) {
     console.warn(`Using a stand-in for the "${typeName}" model. See README.md.`, error)
@@ -79,14 +84,21 @@ function flatten(meshes: ModelMesh[]): THREE.BufferGeometry {
 }
 
 /** Merges all meshes into one geometry, with a group and a material for each. */
-function createTextured(meshes: ModelMesh[], size: number): EntityModel {
+function createTextured(meshes: ModelMesh[], size: number, file: string): EntityModel {
   const hasColors = meshes.every(({ geometry }) => geometry.hasAttribute('color'))
   const attributes = ['position', 'normal', 'uv', ...(hasColors ? ['color'] : [])]
   const geometry = merge(meshes.map((mesh) => extract(mesh, attributes)), true)
   // These stand on the origin already, with their roots below it.
   const scale = size / largestDimension(geometry)
   geometry.scale(scale, scale, scale)
-  return { geometry, material: meshes.map((mesh) => simplify(mesh.material, hasColors)) }
+  const directory = file.slice(0, file.lastIndexOf('/'))
+  const material = meshes.map((mesh) => {
+    const key = `${directory}/${mesh.material.name}/${hasColors}`
+    let shared = texturedMaterials.get(key)
+    if (!shared) texturedMaterials.set(key, (shared = simplify(mesh.material, hasColors)))
+    return shared
+  })
+  return { geometry, material }
 }
 
 /** Leaves out what can't be seen from far above, such as the normal map. */

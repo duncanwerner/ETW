@@ -17,10 +17,10 @@ function setup(height: (x: number, z: number) => number = () => 10) {
   return { entities, history, scatterer: new Scatterer({ heightmap, ground, entities }, history, random) }
 }
 
-const settings = { type: 'tree', spacing: 6, variation: 0.25 }
+const settings = { type: 'common tree', spacing: 6, variation: 0.25 }
 const center = { x: 90, z: 90 }
 
-function fill(scatterer: Scatterer, type = 'tree', at = center) {
+function fill(scatterer: Scatterer, type = 'common tree', at = center) {
   for (let i = 0; i < 120; i++) scatterer.scatter({ ...settings, type }, 40, at, at, 1 / 60)
   scatterer.endStroke()
 }
@@ -46,11 +46,11 @@ test('trees avoid water, steep ground and missing chunks', () => {
   const steep = setup((x) => x)
   fill(steep.scatterer)
   assert.equal(steep.entities.count, 0)
-  fill(steep.scatterer, 'rock')
+  fill(steep.scatterer, 'medium rock')
   assert.ok(steep.entities.count > 0)
 
   const missing = setup()
-  fill(missing.scatterer, 'tree', { x: 170, z: 170 })
+  fill(missing.scatterer, 'common tree', { x: 170, z: 170 })
   const { x, z } = missing.entities.fields
   for (let i = 0; i < missing.entities.count; i++) assert.ok(x[i] < 128 || z[i] < 128)
 })
@@ -59,7 +59,7 @@ test('trees stop at the tree line, but rocks do not', () => {
   const high = setup(() => 90)
   for (let i = 0; i < 5; i++) fill(high.scatterer)
   assert.equal(high.entities.count, 0)
-  fill(high.scatterer, 'rock')
+  fill(high.scatterer, 'medium rock')
   assert.ok(high.entities.count > 0)
 })
 
