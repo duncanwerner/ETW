@@ -20,6 +20,8 @@ export interface EntityType {
     maxSlope: number
     /** Lowest ground height, in meters above sea level. */
     minHeight: number
+    /** Highest, on average. The limit wanders, for a natural tree line. */
+    maxHeight: number
   }
 }
 
@@ -30,28 +32,28 @@ export const ENTITY_TYPES: readonly EntityType[] = [
     model: { file: 'placeholder/tree_oak.glb', size: 8 },
     footprint: 1,
     defaults: { strength: 0.3, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1 },
+    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
   },
   {
     name: 'tree2',
     model: { file: 'placeholder/tree_pineDefaultA.glb', size: 11 },
     footprint: 1,
     defaults: { strength: 0.4, combustible: 1 },
-    scatter: { maxSlope: 35, minHeight: 1 },
+    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
   },
   {
     name: 'rock',
     model: { file: 'placeholder/stone_largeA.glb', size: 4 },
     footprint: 1.5,
     defaults: { strength: 0.9 },
-    scatter: { maxSlope: 50, minHeight: -Infinity },
+    scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
   },
   {
     name: 'rock2',
     model: { file: 'placeholder/stone_tallB.glb', size: 5 },
     footprint: 2,
     defaults: { strength: 0.95 },
-    scatter: { maxSlope: 50, minHeight: -Infinity },
+    scatter: { maxSlope: 50, minHeight: -Infinity, maxHeight: Infinity },
   },
 ]
 
@@ -63,7 +65,7 @@ const UNKNOWN_TYPE: Omit<EntityType, 'name'> = {
   model: { file: '', size: 4 },
   footprint: 1,
   defaults: {},
-  scatter: { maxSlope: 90, minHeight: -Infinity },
+  scatter: { maxSlope: 90, minHeight: -Infinity, maxHeight: Infinity },
 }
 
 export function entityType(name: string): EntityType {

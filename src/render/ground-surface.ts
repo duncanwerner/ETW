@@ -114,7 +114,9 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
     // How much of each material there is. Noise breaks up the borders.
     float sand = 1.0 - smoothstep(1.2, 2.8, elevation + patches * 2.0);
     float dry = smoothstep(4.0, 38.0, elevation + patches * 26.0 + (region - 0.5) * 36.0);
-    float stony = smoothstep(44.0, 66.0, elevation + patches * 22.0 + (small.g - 0.5) * 12.0);
+    float stony = smoothstep(
+      52.0, 78.0, elevation + patches * 50.0 + (region - 0.5) * 36.0 + (small.g - 0.5) * 12.0
+    );
     float dirt = smoothstep(0.26, 0.42, steepness + (small.r - 0.5) * 0.16 + patches * 0.1);
     float rock = smoothstep(0.42, 0.52, steepness + (rockHeight - 0.5) * 0.2 + patches * 0.08);
     float snow = smoothstep(92.0, 108.0, elevation + patches * 18.0)
@@ -126,14 +128,23 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
     vec3 color = mix(lushGrass, dryGrass, dry) * mix(0.55, 1.45, small.r);
     color = mix(color, vec3(0.20, 0.135, 0.08) * mix(0.6, 1.4, small.r), dirt);
     color = mix(color, vec3(0.47, 0.385, 0.235) * mix(0.85, 1.15, small.b), sand);
-    color = mix(color, vec3(0.26, 0.24, 0.215) * mix(0.45, 1.5, rockHeight), rock);
-    color = mix(color, vec3(0.78, 0.82, 0.88), snow);
+    // Rock varies from place to place, with layers showing on cliffs.
+    float tone = wander(p.xz / 38.0 + p.y / 55.0) + patches * 0.5;
+    vec3 rockColor = mix(vec3(0.17, 0.17, 0.175), vec3(0.36, 0.32, 0.26), smoothstep(0.15, 0.85, tone));
+    float layerAt = p.y + patches * 5.0 + 5.0 * wander(p.xz / 60.0);
+    float layers = 0.6 * wander(vec2(layerAt / 3.2, 0.5)) + 0.4 * wander(vec2(layerAt / 1.1, 7.5));
+    float layersVisible = smoothstep(0.5, 0.75, steepness)
+      * (1.0 - smoothstep(0.5, 1.6, max(abs(dx.y), abs(dy.y))));
+    rockColor *= mix(1.0, mix(0.55, 1.45, layers), layersVisible);
+    color = mix(color, rockColor * mix(0.45, 1.5, rockHeight), rock);
+    vec3 snowColor = mix(vec3(0.49, 0.54, 0.62), vec3(0.63, 0.65, 0.68), 0.5 * (medium.r + medium.a));
+    color = mix(color, snowColor, snow);
     color *= mix(0.85, 1.15, region) * mix(0.82, 1.18, large.r) * mix(0.9, 1.1, small.b);
 
     float shine = mix(0.10, 0.06, dirt);
     shine = mix(shine, 0.14, sand);
     shine = mix(shine, 0.10 + 0.35 * rockHeight, rock);
-    shine = mix(shine, 0.5, snow);
+    shine = mix(shine, 0.08, snow);
 
     // The sea keeps the shore damp: darker, and shiny above the water line.
     float wet = 1.0 - smoothstep(0.15, 0.9, elevation + patches * 0.5);
@@ -142,6 +153,11 @@ export const GROUND_SURFACE_GLSL = /* glsl */ `
 
     float soilStrength = mix(0.55, 0.2, max(sand, snow));
     vec3 bump = mix(soilNormal * soilStrength, rockNormal * 1.1, rock * (1.0 - snow));
+    // Wind ripples in the snow, bent so that they don't run parallel.
+    vec2 wind = vec2(0.86, 0.51);
+    float ripple = cos(dot(p.xz, wind) * 2.6 + patches * 14.0 + 9.0 * wander(p.xz / 11.0));
+    float ripplesVisible = snow * medium.a * (1.0 - smoothstep(0.2, 0.7, metersPerPixel));
+    bump.xz += wind * ripple * 0.11 * ripplesVisible;
     return GroundSurface(color, normalize(n + bump), shine);
   }
 `

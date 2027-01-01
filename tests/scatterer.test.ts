@@ -55,6 +55,14 @@ test('trees avoid water, steep ground and missing chunks', () => {
   for (let i = 0; i < missing.entities.count; i++) assert.ok(x[i] < 128 || z[i] < 128)
 })
 
+test('trees stop at the tree line, but rocks do not', () => {
+  const high = setup(() => 90)
+  for (let i = 0; i < 5; i++) fill(high.scatterer)
+  assert.equal(high.entities.count, 0)
+  fill(high.scatterer, 'rock')
+  assert.ok(high.entities.count > 0)
+})
+
 test('undo and redo work across scattering and erasing', () => {
   const { entities, history, scatterer } = setup()
   const contents = () => {

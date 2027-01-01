@@ -2,6 +2,7 @@ import type { Entity, EntityStore, NewEntity } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CELL_SIZE, type GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap } from '../world/heightmap.ts'
+import { createNoise } from '../world/noise.ts'
 import type { History } from './history.ts'
 import type { Point } from './sculptor.ts'
 
@@ -18,6 +19,9 @@ export interface ScatterSettings {
 const FILL_RATE = 8
 const MAX_ATTEMPTS = 2000
 const BYTES_PER_ENTITY = 200
+/** How far height limits wander up and down, in meters. */
+const LIMIT_VARIATION = 10
+const limitNoise = createNoise(1)
 
 /** Places and erases entities with a round brush. */
 export class Scatterer {
@@ -102,9 +106,12 @@ export class Scatterer {
     const { x, z } = entity
     const cell = this.ground.cellAt(x, z)
     if (cell < 0) return false
-    const { maxSlope, minHeight } = entityType(entity.type).scatter
+    const { maxSlope, minHeight, maxHeight } = entityType(entity.type).scatter
     if (this.ground.slope(cell) > maxSlope) return false
-    if (this.heightmap.heightAt(x, z) < minHeight) return false
+    const height = this.heightmap.heightAt(x, z)
+    if (height < minHeight) return false
+    // Depends only on the position, so going over an area again changes nothing.
+    if (height > maxHeight + LIMIT_VARIATION * limitNoise(x / 30, z / 30)) return false
     return this.entities.canPlace(entity) && !this.hasNeighbor(x, z, spacing)
   }
 
