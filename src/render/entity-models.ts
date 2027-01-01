@@ -3,15 +3,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { entityType } from '../world/entity-types.ts'
 
+export interface EntityModel {
+  geometry: THREE.BufferGeometry
+  /** If there are several, each draws one of the geometry's groups. */
+  material: THREE.Material | THREE.Material[]
+}
+
 const loader = new GLTFLoader()
-const models = new Map<string, Promise<THREE.BufferGeometry>>()
+const models = new Map<string, Promise<EntityModel>>()
+/** For models without textures, which have their colors in the geometry. */
+const paintedMaterial = new THREE.MeshLambertMaterial({ vertexColors: true })
 
 /**
- * Loads the model of an entity type as a single geometry with vertex colors,
- * standing on the origin at its real size. Falls back to a plain cone if the
+ * Loads the model of an entity type as a single geometry, standing on the origin
+ * at its real size. Falls back to a plain cone if the
  * model is missing, so the game works without the placeholder art.
  */
-export function loadEntityModel(typeName: string): Promise<THREE.BufferGeometry> {
+export function loadEntityModel(typeName: string): Promise<EntityModel> {
   let model = models.get(typeName)
   if (!model) {
     model = load(typeName)
@@ -20,37 +28,83 @@ export function loadEntityModel(typeName: string): Promise<THREE.BufferGeometry>
   return model
 }
 
-async function load(typeName: string): Promise<THREE.BufferGeometry> {
+async function load(typeName: string): Promise<EntityModel> {
   const { file, size } = entityType(typeName).model
   try {
     if (!file) throw new Error('This entity type is not defined')
     const { scene } = await loader.loadAsync(import.meta.env.BASE_URL + file)
-    return normalize(flatten(scene), size)
+    const meshes = meshesIn(scene)
+    if (meshes.some(({ material }) => material.map)) return createTextured(meshes, size)
+    return { geometry: normalize(flatten(meshes), size), material: paintedMaterial }
   } catch (error) {
     console.warn(`Using a stand-in for the "${typeName}" model. See README.md.`, error)
     const cone = new THREE.ConeGeometry(size * 0.3, size, 6)
     cone.deleteAttribute('uv')
-    return normalize(paint(cone, new THREE.Color(0.5, 0.5, 0.5)), size)
+    paint(cone, new THREE.Color(0.5, 0.5, 0.5))
+    return { geometry: normalize(cone, size), material: paintedMaterial }
   }
 }
 
-/** Merges all meshes into one geometry, turning material colors into vertex colors. */
-function flatten(scene: THREE.Object3D): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = []
+type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+
+function meshesIn(scene: THREE.Object3D): ModelMesh[] {
+  const meshes: ModelMesh[] = []
   scene.updateMatrixWorld(true)
   scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return
-    const source: THREE.BufferGeometry = object.geometry
-    const part = new THREE.BufferGeometry()
-    part.setAttribute('position', source.getAttribute('position').clone())
-    part.setAttribute('normal', source.getAttribute('normal').clone())
-    part.setIndex(source.getIndex())
-    part.applyMatrix4(object.matrixWorld)
-    parts.push(paint(part, (object.material as THREE.MeshStandardMaterial).color))
+    if (object instanceof THREE.Mesh) meshes.push(object as ModelMesh)
   })
-  const merged = parts.length ? mergeGeometries(parts) : null
+  return meshes
+}
+
+/** Copies some attributes of a mesh, with its position in the model applied. */
+function extract(mesh: ModelMesh, attributes: string[]): THREE.BufferGeometry {
+  const part = new THREE.BufferGeometry()
+  for (const name of attributes) part.setAttribute(name, mesh.geometry.getAttribute(name).clone())
+  part.setIndex(mesh.geometry.getIndex())
+  return part.applyMatrix4(mesh.matrixWorld)
+}
+
+function merge(parts: THREE.BufferGeometry[], useGroups: boolean): THREE.BufferGeometry {
+  const merged = parts.length ? mergeGeometries(parts, useGroups) : null
   if (!merged) throw new Error('The model has no usable meshes')
   return merged
+}
+
+/** Merges all meshes into one geometry, turning material colors into vertex colors. */
+function flatten(meshes: ModelMesh[]): THREE.BufferGeometry {
+  const parts = meshes.map((mesh) =>
+    paint(extract(mesh, ['position', 'normal']), mesh.material.color),
+  )
+  return merge(parts, false)
+}
+
+/** Merges all meshes into one geometry, with a group and a material for each. */
+function createTextured(meshes: ModelMesh[], size: number): EntityModel {
+  const hasColors = meshes.every(({ geometry }) => geometry.hasAttribute('color'))
+  const attributes = ['position', 'normal', 'uv', ...(hasColors ? ['color'] : [])]
+  const geometry = merge(meshes.map((mesh) => extract(mesh, attributes)), true)
+  // These stand on the origin already, with their roots below it.
+  const scale = size / largestDimension(geometry)
+  geometry.scale(scale, scale, scale)
+  return { geometry, material: meshes.map((mesh) => simplify(mesh.material, hasColors)) }
+}
+
+/** Leaves out what can't be seen from far above, such as the normal map. */
+function simplify(source: THREE.MeshStandardMaterial, vertexColors: boolean): THREE.Material {
+  const { color, map, alphaTest, side } = source
+  const material = new THREE.MeshLambertMaterial({ color, map, alphaTest, side, vertexColors })
+  // Leaves have normals that point away from the tree. Keep them on both sides,
+  // or leaves seen from behind would be lit as if they faced into it.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      /* glsl */ `#include <normal_fragment_begin>
+      #ifdef DOUBLE_SIDED
+        normal *= faceDirection;
+      #endif`,
+    )
+  }
+  return material
 }
 
 function paint(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
@@ -62,10 +116,16 @@ function paint(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.Buffer
 
 /** Centers the model, puts its base at 0 and scales its largest dimension to size. */
 function normalize(geometry: THREE.BufferGeometry, size: number): THREE.BufferGeometry {
-  geometry.computeBoundingBox()
+  const scale = size / largestDimension(geometry)
   const { min, max } = geometry.boundingBox!
-  const scale = size / Math.max(max.x - min.x, max.y - min.y, max.z - min.z)
   geometry.translate(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2)
   geometry.scale(scale, scale, scale)
   return geometry
+}
+
+/** Also updates the geometry's bounding box. */
+function largestDimension(geometry: THREE.BufferGeometry): number {
+  geometry.computeBoundingBox()
+  const { x, y, z } = geometry.boundingBox!.getSize(new THREE.Vector3())
+  return Math.max(x, y, z)
 }

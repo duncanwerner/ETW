@@ -25,7 +25,14 @@ To get them:
    unzip -j path/to/kenney_nature-kit.zip 'Models/GLTF format/*.glb' License.txt -d public/placeholder
    ```
 
-3. Reload the page.
+3. Download the free Standard version of the **Stylized Nature MegaKit** from
+   <https://quaternius.com> (made by Quaternius, also CC0), and unpack the models in use:
+
+   ```sh
+   unzip -j 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/CommonTree_1.*' 'glTF/DeadTree_1.*' 'glTF/Bark_*' glTF/Leaves_NormalTree_C.png License_Standard.txt -d public/placeholder/stylized-nature
+   ```
+
+4. Reload the page.
 
 `src/world/entity-types.ts` decides which model each entity type uses.
 

@@ -42,6 +42,20 @@ export const ENTITY_TYPES: readonly EntityType[] = [
     scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
   },
   {
+    name: 'common tree',
+    model: { file: 'placeholder/stylized-nature/CommonTree_1.gltf', size: 9 },
+    footprint: 1,
+    defaults: { strength: 0.3, combustible: 1 },
+    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 55 },
+  },
+  {
+    name: 'dead tree',
+    model: { file: 'placeholder/stylized-nature/DeadTree_1.gltf', size: 9 },
+    footprint: 1,
+    defaults: { strength: 0.2, combustible: 1 },
+    scatter: { maxSlope: 35, minHeight: 1, maxHeight: 70 },
+  },
+  {
     name: 'rock',
     model: { file: 'placeholder/stone_largeA.glb', size: 4 },
     footprint: 1.5,

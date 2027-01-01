@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CHUNK_SIZE, type Heightmap, type Region } from '../world/heightmap.ts'
-import { loadEntityModel } from './entity-models.ts'
+import { loadEntityModel, type EntityModel } from './entity-models.ts'
 import { setFrustum } from './frustum.ts'
 
 interface Chunk {
@@ -16,7 +16,7 @@ interface Chunk {
 }
 
 interface Batch {
-  mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>
+  mesh: THREE.InstancedMesh<THREE.BufferGeometry, EntityModel['material']>
   /** How many entities are in view. They come first in the mesh. */
   visible: number
   /** As above, plus those that only cast shadows. */
@@ -29,9 +29,8 @@ export class EntityRenderer {
   private readonly heightmap: Heightmap
   private readonly entities: EntityStore
   private readonly chunks: Chunk[]
-  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
   /** Loaded models by type name. Undefined while loading. */
-  private readonly models = new Map<string, THREE.BufferGeometry | undefined>()
+  private readonly models = new Map<string, EntityModel | undefined>()
   private readonly batches = new Map<string, Batch>()
   private readonly viewFrustum = new THREE.Frustum()
   private readonly shadowFrustum = new THREE.Frustum()
@@ -78,7 +77,6 @@ export class EntityRenderer {
 
   dispose(): void {
     for (const { mesh } of this.batches.values()) mesh.dispose()
-    this.material.dispose()
   }
 
   private chunkX(x: number): number {
@@ -125,8 +123,8 @@ export class EntityRenderer {
   private requestModel(type: string): void {
     if (this.models.has(type)) return
     this.models.set(type, undefined)
-    void loadEntityModel(type).then((geometry) => {
-      this.models.set(type, geometry)
+    void loadEntityModel(type).then((model) => {
+      this.models.set(type, model)
       this.needsRefill = true
     })
   }
@@ -136,13 +134,13 @@ export class EntityRenderer {
     this.needsRefill = false
     const visible = this.chunks.filter((chunk) => chunk.visible)
     const casting = this.chunks.filter((chunk) => chunk.casting)
-    for (const [type, geometry] of this.models) {
-      if (!geometry) continue
+    for (const [type, model] of this.models) {
+      if (!model) continue
       const countIn = (chunks: Chunk[]) =>
         chunks.reduce((sum, { matrices }) => sum + (matrices.get(type)?.length ?? 0) / 16, 0)
       const visibleCount = countIn(visible)
       const total = visibleCount + countIn(casting)
-      const batch = this.batchFor(type, geometry, total)
+      const batch = this.batchFor(type, model, total)
       const { mesh } = batch
       batch.visible = visibleCount
       batch.total = total
@@ -163,7 +161,7 @@ export class EntityRenderer {
   }
 
   /** Returns the batch of a type, replaced by a larger one if it is too small. */
-  private batchFor(type: string, geometry: THREE.BufferGeometry, count: number): Batch {
+  private batchFor(type: string, model: EntityModel, count: number): Batch {
     const existing = this.batches.get(type)
     if (existing && existing.mesh.instanceMatrix.count >= count) return existing
     if (existing) {
@@ -171,7 +169,7 @@ export class EntityRenderer {
       existing.mesh.dispose()
     }
     const capacity = Math.max(64, Math.ceil(count * 1.5))
-    const mesh = new THREE.InstancedMesh(geometry, this.material, capacity)
+    const mesh = new THREE.InstancedMesh(model.geometry, model.material, capacity)
     const batch: Batch = { mesh, visible: 0, total: 0 }
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     // Culling happens per chunk in update().
