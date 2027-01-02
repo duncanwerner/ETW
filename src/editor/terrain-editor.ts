@@ -8,7 +8,8 @@ import { raycastGround } from '../world/raycast.ts'
 import type { GameMap } from '../world/map-store.ts'
 import { placementPoint, type PlacementProblem } from '../world/unit-placement.ts'
 import { unitType } from '../world/unit-types.ts'
-import { Adjuster, type EntityChange, type UnitChange } from './adjuster.ts'
+import { Adjuster, type Change } from './adjuster.ts'
+import { BeaconPlacer, type BeaconSettings } from './beacon-placer.ts'
 import { History } from './history.ts'
 import { PathPainter } from './path-painter.ts'
 import { Scatterer, type ScatterSettings } from './scatterer.ts'
@@ -19,7 +20,7 @@ import { UnitPlacer, type UnitSettings } from './unit-placer.ts'
 export const TOOL_IDS = [
   'select',
   'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
-  'path', 'unit',
+  'path', 'unit', 'beacon',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
 /** Tools that change the map under a brush. */
@@ -48,6 +49,8 @@ export interface RampSize {
 
 /** Shorter drags are taken for accidental clicks. */
 const MIN_RAMP_LENGTH = 1
+/** Radius that shows where a beacon goes, in meters. */
+const BEACON_OUTLINE = 1
 
 export interface EditorEvents {
   /** Heights changed and need redrawing. Runs every frame during a stroke. */
@@ -79,6 +82,8 @@ export class TerrainEditor {
   scatter: ScatterSettings | undefined
   /** What the unit tool places. */
   unit: UnitSettings | undefined
+  /** What the beacon tool places. */
+  beacon: BeaconSettings | undefined
   readonly outline = new BrushOutline()
   private readonly element: HTMLElement
   private readonly camera: THREE.Camera
@@ -95,6 +100,7 @@ export class TerrainEditor {
   private scatterer: Scatterer | undefined
   private pathPainter: PathPainter | undefined
   private unitPlacer: UnitPlacer | undefined
+  private beaconPlacer: BeaconPlacer | undefined
   private adjuster: Adjuster | undefined
   /** Why what is being adjusted can't go where it should. */
   private adjustProblem: PlacementProblem | undefined
@@ -144,6 +150,7 @@ export class TerrainEditor {
     this.scatterer = new Scatterer(map, this.history)
     this.pathPainter = new PathPainter(map, this.history)
     this.unitPlacer = new UnitPlacer(map, this.history)
+    this.beaconPlacer = new BeaconPlacer(map, this.history)
     this.adjuster = new Adjuster(map, this.history)
     this.adjustProblem = undefined
     this.stroke = undefined
@@ -159,19 +166,19 @@ export class TerrainEditor {
     return true
   }
 
-  /** Removes an entity or unit, which can be undone. */
+  /** Removes an entity, unit or beacon, which can be undone. */
   remove(which: SelectedId): void {
     if (this.stroke || this.ramp) return
     if (this.adjuster?.remove(which)) this.notify.onEdit()
   }
 
-  /** Moves an entity or unit, if there is room. Call finishAdjusting() at the end. */
+  /** Moves an entity, unit or beacon, if there is room. Call finishAdjusting() at the end. */
   move(which: SelectedId, to: Point): void {
     this.adjustProblem = this.adjuster?.move(which, to)
   }
 
-  /** Changes values of an entity or unit. Call finishAdjusting() at the end. */
-  adjust(which: SelectedId, change: EntityChange | UnitChange): void {
+  /** Changes values of an entity, unit or beacon. Call finishAdjusting() at the end. */
+  adjust(which: SelectedId, change: Change): void {
     this.adjustProblem = this.adjuster?.change(which, change)
   }
 
@@ -215,6 +222,7 @@ export class TerrainEditor {
       radius = unitType(unit.type).footprint
       at = placementPoint(unit.type, at)
     }
+    if (settings?.tool === 'beacon') radius = BEACON_OUTLINE
     if (radius && at) this.outline.show(at, at, radius)
     else this.outline.hide()
   }
@@ -297,6 +305,7 @@ export class TerrainEditor {
       let stroke: (Stroke & { radius?: number }) | undefined
       if (tool === 'ignite') stroke = this.startIgniting(radius)
       else if (tool === 'unit') stroke = this.startPlacing(start)
+      else if (tool === 'beacon') stroke = this.startBeacon(start)
       else if (tool === 'path') stroke = this.startPath(radius, removePath ? 0 : pathDensity)
       else if (tool === 'scatter' || tool === 'erase') {
         stroke = this.startScattering(tool, radius, eraseDensity)
@@ -350,6 +359,20 @@ export class TerrainEditor {
         return undefined
       },
       end: () => unitPlacer.finish(),
+    }
+  }
+
+  /** Places a beacon at once. It follows the pointer until that is released. */
+  private startBeacon(start: Point): Stroke | undefined {
+    const { beaconPlacer, beacon } = this
+    if (!beaconPlacer || !beacon) return undefined
+    beaconPlacer.place(beacon, start)
+    return {
+      paint: (_, to) => {
+        beaconPlacer.moveTo(to)
+        return undefined
+      },
+      end: () => beaconPlacer.finish(),
     }
   }
 

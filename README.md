@@ -20,7 +20,7 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 9 and 0, U for Unit, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9 and 0, U for Unit, B for Beacon, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Turn a unit | Drag while placing it | |
 | Move what is selected | Drag it with the Select tool | |
@@ -34,7 +34,7 @@ start while time passes.
 The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
 and returns to the map as it was. The Ignite and Explode tools are only there during a game.
 
-The Select tool shows the data of the unit, tree or rock you click, which updates during a game. Some
+The Select tool shows the data of the unit, beacon, tree or rock you click, which updates during a game. Some
 of it can be changed there, and dragging the thing itself moves it, where there is room. It stays
 selected while you use other tools, until you press Esc.
 
@@ -158,6 +158,10 @@ Conventions and decisions:
   sensor view of the selected unit, and shows what is really there. The fast one is for the game: each
   unit goes over its surroundings once for all its sensors, and each pair of units is checked once
   for both, over all that the sensors passed since the last look. They differ only slightly, at the edges of what is hidden.
+- Beacons are places that mean something to a team, such as its goal. They are in
+  `src/world/beacons.ts`, and aren't things: nothing senses, blocks or damages them. Units always know
+  those of their own team, as a heading and distance, and never those of others. Those on the map are
+  saved with it, and games can add more.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

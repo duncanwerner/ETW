@@ -1,4 +1,5 @@
-import { createSignal, onSettled } from 'solid-js'
+import { createSignal, onSettled, Show } from 'solid-js'
+import { Color } from 'three'
 import {
   confidence,
   CONTACT_LASTS,
@@ -9,7 +10,9 @@ import {
 } from '../game/local-map.ts'
 import type { LocalMapState } from '../render/game-view.ts'
 import { teamColor } from '../render/team-colors.ts'
+import { beaconType } from '../world/beacons.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
+import { toDegrees } from './ValueSlider.tsx'
 
 /** Pixels along each side of the drawing, which is scaled to fit the panel. */
 const SIZE = 400
@@ -21,22 +24,42 @@ const CLEAR_GROUND = [92, 128, 102] as const
 const PATH = [206, 196, 164] as const
 const OBSTACLE = [214, 142, 54] as const
 const UNKNOWN_TEAM = '#e6e9ed'
+/** Most beacons to list. All are on the map. */
+const MAX_LISTED = 6
+const WHITE = new Color(0xffffff)
+/** Like the needle of the compass. */
+const NORTH = '#ff6b57'
 
 /** Holds the ground at one pixel per cell, to be scaled up. */
 const groundContext = new OffscreenCanvas(MAP_SIDE, MAP_SIDE).getContext('2d')!
 
-/** What a unit believes about its surroundings, with north at the top. */
+/** What a unit believes about its surroundings, turned the same way as the view of the world. */
 export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
   let canvas!: HTMLCanvasElement
+  const [beacons, setBeacons] = createSignal<BeaconRow[]>([])
+  let shownBeacons = ''
   const [summary, setSummary] = createSignal('')
   onSettled(() => {
-    const redraw = () => {
+    let drawnAt = -Infinity
+    let drawnYaw = 0
+    let request = 0
+    const update = () => {
+      request = requestAnimationFrame(update)
       const state = props.read()
-      if (state) setSummary(draw(canvas, state))
+      const now = performance.now()
+      // At once when the camera turns, to stay in line with the world.
+      if (!state || (state.yaw === drawnYaw && now - drawnAt < REDRAW_MS)) return
+      drawnAt = now
+      drawnYaw = state.yaw
+      setSummary(draw(canvas, state))
+      const rows = describeBeacons(state)
+      // Most of the time nothing changes, and the list can stay as it is.
+      if (JSON.stringify(rows) === shownBeacons) return
+      shownBeacons = JSON.stringify(rows)
+      setBeacons(rows)
     }
-    redraw()
-    const timer = setInterval(redraw, REDRAW_MS)
-    return () => clearInterval(timer)
+    update()
+    return () => cancelAnimationFrame(request)
   })
   return (
     <figure class="local-map">
@@ -48,12 +71,47 @@ export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
         aria-label="What the unit knows of its surroundings"
       />
       <figcaption>{summary()}</figcaption>
+      <dl class="stats beacons">
+        {beacons().slice(0, MAX_LISTED).map(({ symbol, type, turn, degrees, meters }) => (
+          <>
+            <dt>
+              {symbol} {type}
+            </dt>
+            <dd>
+              <span class="arrow" style={{ transform: `rotate(${turn}deg)` }}>↑</span> {meters} m, {degrees}°
+            </dd>
+          </>
+        ))}
+      </dl>
+      <Show when={beacons().length > MAX_LISTED}>
+        <p class="hint">and {beacons().length - MAX_LISTED} more</p>
+      </Show>
     </figure>
   )
 }
 
+/** A beacon in the list. */
+interface BeaconRow {
+  symbol: string
+  type: string
+  /** Direction on the screen, clockwise from up. */
+  turn: number
+  degrees: number
+  meters: number
+}
+
+function describeBeacons({ beacons, yaw }: LocalMapState): BeaconRow[] {
+  return beacons.map(({ type, heading, distance }) => ({
+    symbol: beaconType(type).symbol,
+    type,
+    turn: toDegrees(heading + yaw),
+    degrees: toDegrees(heading),
+    meters: Math.round(distance),
+  }))
+}
+
 /** Draws the map and returns a summary of it. */
-function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): string {
+function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: LocalMapState): string {
   const context = canvas.getContext('2d')
   if (!context) return ''
   const { corner } = map
@@ -63,6 +121,12 @@ function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): str
   context.globalAlpha = 1
   context.fillStyle = UNKNOWN
   context.fillRect(0, 0, SIZE, SIZE)
+  // Everything turns around the unit, so that up is where the camera looks.
+  const [x, y] = toPixels(unit)
+  context.save()
+  context.translate(x, y)
+  context.rotate(yaw)
+  context.translate(-x, -y)
   let known = 0
   const image = groundContext.createImageData(MAP_SIDE, MAP_SIDE)
   for (let row = 0; row < MAP_SIDE; row++) {
@@ -87,7 +151,6 @@ function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): str
   context.imageSmoothingEnabled = false
   context.drawImage(groundContext.canvas, 0, 0, SIZE, SIZE)
 
-  const [x, y] = toPixels(unit)
   context.strokeStyle = 'rgb(230 233 237 / 22%)'
   context.lineWidth = 2
   for (const meters of [MAP_REACH / 2, MAP_REACH]) {
@@ -112,6 +175,26 @@ function draw(canvas: HTMLCanvasElement, { map, unit, now }: LocalMapState): str
   context.strokeStyle = '#ffffff'
   context.stroke()
   context.restore()
+  context.restore()
+
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = '26px system-ui, sans-serif'
+  context.lineWidth = 5
+  context.strokeStyle = UNKNOWN
+  context.fillStyle = teamColor(unit.team).lerp(WHITE, 0.45).getStyle()
+  for (const { type, heading, distance } of beacons) {
+    // Those out of reach are at the edge, to show the direction.
+    const away = Math.min(distance, MAP_REACH * 0.93) * PIXELS_PER_METER
+    const at = [x + Math.sin(heading + yaw) * away, y - Math.cos(heading + yaw) * away] as const
+    context.strokeText(beaconType(type).symbol, ...at)
+    context.fillText(beaconType(type).symbol, ...at)
+  }
+
+  const toNorth = MAP_REACH * 0.92 * PIXELS_PER_METER
+  context.font = 'bold 24px system-ui, sans-serif'
+  context.fillStyle = NORTH
+  context.fillText('N', x + Math.sin(yaw) * toNorth, y - Math.cos(yaw) * toNorth)
 
   const count = map.contacts.size
   if (known === 0 && count === 0) return `Nothing known within ${MAP_REACH} m`

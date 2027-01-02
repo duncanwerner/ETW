@@ -1,5 +1,6 @@
 import { createSignal, onSettled, Show } from 'solid-js'
-import type { EntityChange, UnitChange } from './editor/adjuster.ts'
+import type { Change } from './editor/adjuster.ts'
+import type { BeaconSettings } from './editor/beacon-placer.ts'
 import type { ScatterSettings } from './editor/scatterer.ts'
 import type { Selected } from './editor/selection.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
@@ -18,6 +19,7 @@ import {
 import { Clock } from './ui/Clock.tsx'
 import { Compass } from './ui/Compass.tsx'
 import { EditPanel, SELECT_KEY, TOOLS } from './ui/EditPanel.tsx'
+import { BeaconPanel } from './ui/BeaconPanel.tsx'
 import { EntityPanel } from './ui/EntityPanel.tsx'
 import { NewMapButton } from './ui/NewMapButton.tsx'
 import { OverlayPanel } from './ui/OverlayPanel.tsx'
@@ -31,6 +33,7 @@ import { copyMap, DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.
 import { generateMap, MAP_SHAPES } from './world/maps.ts'
 import { OpenMap } from './world/open-map.ts'
 import type { PlacementProblem } from './world/unit-placement.ts'
+import { BEACON_TYPES } from './world/beacons.ts'
 import { UNIT_TYPES } from './world/unit-types.ts'
 
 const SAVE_INTERVAL_MS = 1000
@@ -56,6 +59,7 @@ function App() {
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     unit: { type: UNIT_TYPES[0].name, team: 'blue' },
+    beacon: { type: BEACON_TYPES[0].name, team: 'blue' },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
     lockSun: false,
@@ -63,6 +67,7 @@ function App() {
   const [brush, setBrush] = createSignal<BrushSettings>(settings.brush)
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [unit, setUnit] = createSignal<UnitSettings>(settings.unit)
+  const [beacon, setBeacon] = createSignal<BeaconSettings>(settings.beacon)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
   const [time, setTime] = createSignal<ClockSettings>(settings.time)
   const [clockState, setClockState] = createSignal<ClockState>('stopped')
@@ -79,6 +84,10 @@ function App() {
   const selectedUnit = () => {
     const current = selected()
     return current?.kind === 'unit' ? current : undefined
+  }
+  const selectedBeacon = () => {
+    const current = selected()
+    return current?.kind === 'beacon' ? current : undefined
   }
   const inGame = () => clockState() !== 'stopped'
   // These follow the view every frame, unlike the settings above.
@@ -209,12 +218,18 @@ function App() {
     if (view) view.editor.unit = settings.unit
   }
 
+  const updateBeacon = (change: Partial<BeaconSettings>) => {
+    settings.beacon = { ...settings.beacon, ...change }
+    setBeacon(settings.beacon)
+    if (view) view.editor.beacon = settings.beacon
+  }
+
   const removeSelected = () => {
     const selected = view?.selection.current
     if (selected) view?.editor.remove(selected)
   }
 
-  const adjustSelected = (change: EntityChange | UnitChange) => {
+  const adjustSelected = (change: Change) => {
     const selected = view?.selection.current
     if (selected) view?.editor.adjust(selected, change)
   }
@@ -289,6 +304,7 @@ function App() {
     updateTime({})
     updateScatter({})
     updateUnit({})
+    updateBeacon({})
     updateOverlay({})
     view.setContours(settings.showContours)
     view.sunLocked = settings.lockSun
@@ -404,6 +420,8 @@ function App() {
           onBrush={updateBrush}
           onScatter={updateScatter}
           onUnit={updateUnit}
+          beacon={beacon()}
+          onBeacon={updateBeacon}
           onUndo={() => view?.editor.undo()}
           onRedo={() => view?.editor.redo()}
         />
@@ -431,6 +449,19 @@ function App() {
             entity={entity()}
             onAdjust={adjustSelected}
             onDone={finishAdjusting}
+            onRemove={removeSelected}
+            onClose={() => view?.selection.select(undefined)}
+          />
+        )}
+      </Show>
+      <Show when={selectedBeacon()}>
+        {(beacon) => (
+          <BeaconPanel
+            beacon={beacon()}
+            onTeam={(team) => {
+              adjustSelected({ team })
+              finishAdjusting()
+            }}
             onRemove={removeSelected}
             onClose={() => view?.selection.select(undefined)}
           />

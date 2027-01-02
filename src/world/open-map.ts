@@ -1,3 +1,4 @@
+import type { BeaconStore } from './beacons.ts'
 import type { EntityStore } from './entities.ts'
 import type { Heightmap } from './heightmap.ts'
 import {
@@ -16,6 +17,7 @@ export class OpenMap implements GameMap {
   readonly entities: EntityStore
   readonly paths: PathMap
   readonly units: UnitStore
+  readonly beacons: BeaconStore
   readonly seed: number | undefined
   private currentHemisphere: Hemisphere
   /** Counts changes to the map's own settings. */
@@ -23,11 +25,12 @@ export class OpenMap implements GameMap {
   private savedRevision: number | undefined
 
   /** Takes a new map, which replaces the saved one when it is first saved. */
-  constructor({ heightmap, entities, paths, units, seed, hemisphere }: GameMap) {
+  constructor({ heightmap, entities, paths, units, beacons, seed, hemisphere }: GameMap) {
     this.heightmap = heightmap
     this.entities = entities
     this.paths = paths
     this.units = units
+    this.beacons = beacons
     this.seed = seed
     this.currentHemisphere = hemisphere ?? DEFAULT_HEMISPHERE
   }
@@ -52,7 +55,7 @@ export class OpenMap implements GameMap {
     // These only ever increase, so the sum changes whenever any of them does.
     const revision =
       this.heightmap.revision + this.entities.revision + this.paths.revision + this.units.revision +
-      this.settingsRevision
+      this.beacons.revision + this.settingsRevision
     if (revision === this.savedRevision) return
     const previous = this.savedRevision
     this.savedRevision = revision

@@ -1,3 +1,4 @@
+import type { Beacon, BeaconStore } from '../world/beacons.ts'
 import type { Entity } from '../world/entities.ts'
 import {
   entityPlacementProblem,
@@ -12,6 +13,12 @@ import type { SelectedId } from './selection.ts'
 
 export type EntityChange = Partial<Omit<Entity, 'type'>>
 export type UnitChange = Partial<Omit<Unit, 'type'>>
+export type BeaconChange = Partial<Omit<Beacon, 'type'>>
+/** A change to whichever kind of thing is selected. */
+export type Change = EntityChange | UnitChange | BeaconChange
+
+type Thing = Entity | Unit | Beacon
+type AdjustableMap = PlacementMap & { beacons: BeaconStore }
 
 /** What the adjuster needs from the stores, which are otherwise different. */
 interface Store<T> {
@@ -23,15 +30,15 @@ interface Store<T> {
 const BYTES_PER_EDIT = 400
 
 /**
- * Moves, changes and removes single entities and units. Changes show at once,
+ * Moves, changes and removes single entities, units and beacons. Changes show at once,
  * and all until finish() are undone together, such as those of one drag.
  */
 export class Adjuster {
-  private readonly map: PlacementMap
+  private readonly map: AdjustableMap
   private readonly history: History
-  private edit: { which: SelectedId; before: Entity | Unit } | undefined
+  private edit: { which: SelectedId; before: Thing } | undefined
 
-  constructor(map: PlacementMap, history: History) {
+  constructor(map: AdjustableMap, history: History) {
     this.map = map
     this.history = history
   }
@@ -43,17 +50,23 @@ export class Adjuster {
 
   /** Moves something as near to a position as it can stand, or returns why it can't. */
   move(which: SelectedId, to: { x: number; z: number }): PlacementProblem | undefined {
-    if (which.kind === 'entity') return this.change(which, { x: to.x, z: to.z })
+    if (which.kind !== 'unit') return this.change(which, { x: to.x, z: to.z })
     const unit = this.map.units.get(which.id)
     return unit && this.change(which, placementPoint(unit.type, to))
   }
 
   /** Changes some values, or returns why they can't be, and leaves them all as they were. */
-  change(which: SelectedId, change: EntityChange | UnitChange): PlacementProblem | undefined {
+  change(which: SelectedId, change: Change): PlacementProblem | undefined {
     const { map } = this
-    return which.kind === 'unit'
-      ? this.apply(which, map.units, change as UnitChange, (unit) => placementProblem(map, unit.type, unit))
-      : this.apply(which, map.entities, change as EntityChange, (entity) => entityPlacementProblem(map, entity))
+    switch (which.kind) {
+      case 'unit':
+        return this.apply(which, map.units, change as UnitChange, (unit) => placementProblem(map, unit.type, unit))
+      case 'entity':
+        return this.apply(which, map.entities, change as EntityChange, (entity) => entityPlacementProblem(map, entity))
+      case 'beacon':
+        return this.apply(which, map.beacons, change as BeaconChange, ({ x, z }) =>
+          map.ground.cellAt(x, z) < 0 ? 'off the map' : undefined)
+    }
   }
 
   /** Makes the changes undoable. */
@@ -72,7 +85,7 @@ export class Adjuster {
     return removed !== undefined
   }
 
-  private apply<T extends Entity | Unit>(
+  private apply<T extends Thing>(
     which: SelectedId,
     store: Store<T>,
     change: Partial<T>,
@@ -94,9 +107,9 @@ export class Adjuster {
     return problem
   }
 
-  private record(which: SelectedId, before: Entity | Unit, after: Entity | Unit | undefined): void {
+  private record(which: SelectedId, before: Thing, after: Thing | undefined): void {
     const store = this.storeOf(which)
-    const replace = (thing: Entity | Unit | undefined) => {
+    const replace = (thing: Thing | undefined) => {
       store.remove(which.id)
       if (thing) store.restore(which.id, thing)
       return undefined // No heights change.
@@ -108,12 +121,13 @@ export class Adjuster {
     })
   }
 
-  private read(which: SelectedId): Entity | Unit | undefined {
+  private read(which: SelectedId): Thing | undefined {
     const thing = this.storeOf(which).get(which.id)
     return thing && { ...thing }
   }
 
-  private storeOf({ kind }: SelectedId): Store<Entity | Unit> {
-    return (kind === 'unit' ? this.map.units : this.map.entities) as Store<Entity | Unit>
+  private storeOf({ kind }: SelectedId): Store<Thing> {
+    const { entities, units, beacons } = this.map
+    return { entity: entities, unit: units, beacon: beacons }[kind] as Store<Thing>
   }
 }

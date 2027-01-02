@@ -1,3 +1,4 @@
+import { BeaconStore } from './beacons.ts'
 import { EntityStore } from './entities.ts'
 import { CHUNK_SIZE, Heightmap } from './heightmap.ts'
 import type { GameMap } from './map-store.ts'
@@ -60,5 +61,6 @@ export function emptyMap(heightmap: Heightmap): GameMap {
     entities: new EntityStore(heightmap),
     paths: new PathMap(heightmap),
     units: new UnitStore(heightmap),
+    beacons: new BeaconStore(),
   }
 }

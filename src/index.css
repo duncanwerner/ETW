@@ -227,6 +227,17 @@ body {
   max-height: calc(100vh - 148px);
 }
 
+.beacons {
+  gap: 0 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.arrow {
+  display: inline-block;
+}
+
 .sensor::first-letter {
   text-transform: uppercase;
 }

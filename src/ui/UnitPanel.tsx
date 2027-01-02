@@ -2,11 +2,11 @@ import type { UnitChange } from '../editor/adjuster.ts'
 import type { SelectedUnit } from '../editor/selection.ts'
 import type { LocalMapState } from '../render/game-view.ts'
 import { SENSOR_COLORS } from '../render/sensor-view.ts'
-import { TEAM_COLORS } from '../render/team-colors.ts'
 import type { Lamp, Sensor } from '../world/sensors.ts'
 import { isMobile, unitType, type Medium } from '../world/unit-types.ts'
 import { describeStatus } from './EntityPanel.tsx'
 import { LocalMapView } from './LocalMapView.tsx'
+import { TeamSelect } from './TeamSelect.tsx'
 import { toDegrees, toRadians, ValueSlider } from './ValueSlider.tsx'
 
 const MEDIA: readonly Medium[] = ['land', 'water', 'air']
@@ -25,8 +25,6 @@ export function UnitPanel(props: {
   onClose: () => void
 }) {
   const type = () => unitType(props.unit.type)
-  // A map can have teams that the editor doesn't offer.
-  const teams = () => [...new Set([...Object.keys(TEAM_COLORS), props.unit.team])]
   const media = () => MEDIA.filter((medium) => type().operatesOn[medium])
   return (
     <section class="panel entity-panel" aria-label="Selected unit">
@@ -58,20 +56,13 @@ export function UnitPanel(props: {
         <dt>Status</dt>
         <dd>{describeStatus(props.unit.status)}</dd>
       </dl>
-      <label class="slider">
-        Team
-        <select
-          onChange={(e) => {
-            props.onAdjust({ team: teams()[e.currentTarget.selectedIndex] })
-            props.onDone()
-            e.currentTarget.blur() // Gives the keyboard back to the camera.
-          }}
-        >
-          {teams().map((team) => (
-            <option selected={team === props.unit.team}>{team}</option>
-          ))}
-        </select>
-      </label>
+      <TeamSelect
+        team={props.unit.team}
+        onChange={(team) => {
+          props.onAdjust({ team })
+          props.onDone()
+        }}
+      />
       <ValueSlider
         label="Heading" min={0} max={359} unit="°"
         value={toDegrees(props.unit.heading)}

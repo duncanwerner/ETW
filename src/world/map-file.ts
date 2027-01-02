@@ -2,6 +2,7 @@ import type { SavedEntities } from './entities.ts'
 import { CHUNK_SIZE } from './heightmap.ts'
 import { fromSavedMap, toSavedMap, type GameMap, type Hemisphere } from './map-store.ts'
 import { MAX_SEED } from './maps.ts'
+import type { Beacon } from './beacons.ts'
 import type { Unit } from './units.ts'
 
 // A map file is gzip data holding one line of JSON (the header), followed by
@@ -28,6 +29,7 @@ interface Header {
   /** Whether the file has paths. */
   paths?: boolean
   units?: Unit[]
+  beacons?: Beacon[]
 }
 
 interface EntityHeader {
@@ -38,7 +40,7 @@ interface EntityHeader {
 }
 
 export async function encodeMapFile(map: GameMap): Promise<Blob> {
-  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths, units } = toSavedMap(map)
+  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths, units, beacons } = toSavedMap(map)
   const header: Header = {
     type: FILE_TYPE,
     format,
@@ -54,6 +56,7 @@ export async function encodeMapFile(map: GameMap): Promise<Blob> {
     },
     paths: paths && true,
     units,
+    beacons,
   }
   const entityData = entities ? [entities.type, ...Object.values(entities.fields)] : []
   const content = new Blob([JSON.stringify(header), '\n', raw, ...entityData, ...(paths ? [paths] : [])])
@@ -99,6 +102,7 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
     entities,
     paths,
     units: header.units,
+    beacons: header.beacons,
   })
 }
 
@@ -117,7 +121,7 @@ function readEntities(
 
 function isHeader(value: unknown): value is Header {
   if (typeof value !== 'object' || value === null) return false
-  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths, units } =
+  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths, units, beacons } =
     value as Record<string, unknown>
   const isSide = (side: unknown): side is number =>
     Number.isInteger(side) && Number(side) >= 1 && Number(side) <= MAX_CHUNKS_PER_SIDE
@@ -131,7 +135,8 @@ function isHeader(value: unknown): value is Header {
     (hemisphere === undefined || hemisphere === 'northern' || hemisphere === 'southern') &&
     (entities === undefined || isEntityHeader(entities)) &&
     (paths === undefined || typeof paths === 'boolean') &&
-    (units === undefined || (Array.isArray(units) && units.every(isUnit)))
+    (units === undefined || (Array.isArray(units) && units.every(isUnit))) &&
+    (beacons === undefined || (Array.isArray(beacons) && beacons.every(isBeacon)))
   )
 }
 
@@ -144,6 +149,12 @@ function isUnit(value: unknown): value is Unit {
     // Missing in older files.
     (lamp === undefined || typeof lamp === 'boolean')
   )
+}
+
+function isBeacon(value: unknown): value is Beacon {
+  if (typeof value !== 'object' || value === null) return false
+  const { type, team, x, z } = value as Record<string, unknown>
+  return typeof type === 'string' && typeof team === 'string' && Number.isFinite(x) && Number.isFinite(z)
 }
 
 function isEntityHeader(value: unknown): value is EntityHeader {

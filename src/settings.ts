@@ -1,7 +1,9 @@
+import type { BeaconSettings } from './editor/beacon-placer.ts'
 import type { ScatterSettings } from './editor/scatterer.ts'
 import { TOOL_IDS, type Tool } from './editor/terrain-editor.ts'
 import type { UnitSettings } from './editor/unit-placer.ts'
 import type { ClockSettings } from './game/game-clock.ts'
+import { BEACON_TYPES } from './world/beacons.ts'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { MIN_PATH_DENSITY } from './world/paths.ts'
 import { UNIT_TYPES } from './world/unit-types.ts'
@@ -12,6 +14,7 @@ export interface Settings {
   brush: BrushSettings
   scatter: ScatterSettings
   unit: UnitSettings
+  beacon: BeaconSettings
   overlay: OverlaySettings
   time: ClockSettings
   /** Keeps the sun where it is when a game starts, while time passes. */
@@ -100,12 +103,14 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
   // Settings saved by earlier versions lack the newer fields of these.
   const brush = { ...defaults.brush, ...(rest.brush as object | undefined) }
   const unit = { ...defaults.unit, ...(rest.unit as object | undefined) }
+  const beacon = { ...defaults.beacon, ...(rest.beacon as object | undefined) }
   const scatter = { ...defaults.scatter, ...(rest.scatter as object | undefined) }
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     brush: isBrush(brush) ? brush : defaults.brush,
     scatter: isScatter(scatter) ? scatter : defaults.scatter,
-    unit: isUnit(unit) ? unit : defaults.unit,
+    unit: isTeamThing(unit, UNIT_TYPES) ? unit : defaults.unit,
+    beacon: isTeamThing(beacon, BEACON_TYPES) ? beacon : defaults.beacon,
     overlay: isOverlay(overlay) ? overlay : defaults.overlay,
     time: isTime(time) ? time : defaults.time,
     lockSun: typeof lockSun === 'boolean' ? lockSun : defaults.lockSun,
@@ -141,10 +146,11 @@ function isScatter(value: unknown): value is ScatterSettings {
   )
 }
 
-function isUnit(value: unknown): value is UnitSettings {
+/** Whether these are settings for placing something of a team, with one of these types. */
+function isTeamThing(value: unknown, types: readonly { name: string }[]): value is { type: string; team: string } {
   if (typeof value !== 'object' || value === null) return false
   const { type, team } = value as Record<string, unknown>
-  return UNIT_TYPES.some(({ name }) => name === type) && typeof team === 'string' && team !== ''
+  return types.some(({ name }) => name === type) && typeof team === 'string' && team !== ''
 }
 
 function isOverlay(value: unknown): value is OverlaySettings {

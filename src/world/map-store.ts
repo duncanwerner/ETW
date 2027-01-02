@@ -1,3 +1,4 @@
+import { BeaconStore, type Beacon } from './beacons.ts'
 import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 import { PathMap } from './paths.ts'
@@ -14,6 +15,7 @@ export interface GameMap {
   entities: EntityStore
   paths: PathMap
   units: UnitStore
+  beacons: BeaconStore
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
   /** Missing means DEFAULT_HEMISPHERE. */
@@ -40,13 +42,15 @@ export interface SavedMap {
   paths?: Uint8Array<ArrayBuffer>
   /** Missing if there are none. */
   units?: Unit[]
+  /** Missing if there are none. */
+  beacons?: Beacon[]
 }
 
 const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, entities, paths, units, seed, hemisphere }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, paths, units, beacons, seed, hemisphere }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
@@ -57,6 +61,7 @@ export function toSavedMap({ heightmap, entities, paths, units, seed, hemisphere
     entities: entities.toSaved(),
     ...(paths.isEmpty ? {} : { paths: paths.amounts }),
     ...(units.count ? { units: units.toSaved() } : {}),
+    ...(beacons.count ? { beacons: beacons.toSaved() } : {}),
   }
 }
 
@@ -71,7 +76,8 @@ export function fromSavedMap(saved: SavedMap): GameMap {
   const paths = new PathMap(heightmap)
   if (saved.paths) paths.load(saved.paths)
   const units = UnitStore.fromSaved(heightmap, saved.units ?? [])
-  return { heightmap, entities, paths, units, seed, hemisphere }
+  const beacons = BeaconStore.fromSaved(saved.beacons ?? [])
+  return { heightmap, entities, paths, units, beacons, seed, hemisphere }
 }
 
 /** Makes a separate copy of a map, so that changing either leaves the other alone. */

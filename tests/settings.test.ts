@@ -7,6 +7,7 @@ const defaults: Settings = {
   brush: { tool: null, radius: 20, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
   scatter: { type: 'common tree', spacing: 8, density: 1, variation: 0.25 },
   unit: { type: 'tower', team: 'blue' },
+  beacon: { type: 'goal', team: 'blue' },
   overlay: { visible: false, maxSlope: 30, maxDepth: 1 },
   time: { hour: 12, dayMinutes: 10 },
   lockSun: false,
@@ -14,7 +15,7 @@ const defaults: Settings = {
 const camera = { x: 1, z: 2, distance: 3, yaw: 4, pitch: 5 }
 
 test('settings survive a round trip', () => {
-  const settings: Settings = { showContours: false, brush: { tool: 'flatten', radius: 9, strength: 1, eraseDensity: 0.3, removePath: false, pathDensity: 0.8 }, scatter: { type: 'medium rock', spacing: 3, density: 0.5, variation: 0 }, unit: { type: 'tank', team: 'purple' }, overlay: { visible: true, maxSlope: 12, maxDepth: 0 }, time: { hour: 3.5, dayMinutes: 5 }, lockSun: true, camera }
+  const settings: Settings = { showContours: false, brush: { tool: 'flatten', radius: 9, strength: 1, eraseDensity: 0.3, removePath: false, pathDensity: 0.8 }, scatter: { type: 'medium rock', spacing: 3, density: 0.5, variation: 0 }, unit: { type: 'tank', team: 'purple' }, beacon: { type: 'waypoint', team: 'red' }, overlay: { visible: true, maxSlope: 12, maxDepth: 0 }, time: { hour: 3.5, dayMinutes: 5 }, lockSun: true, camera }
   assert.deepEqual(parseSettings(JSON.stringify(settings), defaults), settings)
 })
 

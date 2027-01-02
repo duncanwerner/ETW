@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Beacon, BeaconStore } from '../world/beacons.ts'
 import type { Entity, EntityStore } from '../world/entities.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
 
@@ -7,12 +8,20 @@ const DRAG_DISTANCE = 5
 
 export type SelectedEntity = Entity & { kind: 'entity'; id: number }
 export type SelectedUnit = Unit & { kind: 'unit'; id: number }
-export type Selected = SelectedEntity | SelectedUnit
-/** Says which one is selected. Ids of entities and units are unrelated. */
+export type SelectedBeacon = Beacon & { kind: 'beacon'; id: number }
+export type Selected = SelectedEntity | SelectedUnit | SelectedBeacon
+/** Says which one is selected. Ids of different kinds are unrelated. */
 export type SelectedId = Pick<Selected, 'kind' | 'id'>
 
+/** Where the things are that can be selected. */
+interface SelectableMap {
+  entities: EntityStore
+  units: UnitStore
+  beacons: BeaconStore
+}
+
 export interface SelectionEvents {
-  /** Returns the entity or unit that a ray from the camera hits first. */
+  /** Returns the entity, unit or beacon that a ray from the camera hits first. */
   pick: (raycaster: THREE.Raycaster) => SelectedId | undefined
   /** Returns where a ray from the camera hits the ground. */
   findGround: (raycaster: THREE.Raycaster) => { x: number; z: number } | undefined
@@ -24,7 +33,7 @@ export interface SelectionEvents {
 }
 
 /**
- * The entity or unit that was clicked with the select tool. It stays selected with
+ * The entity, unit or beacon that was clicked with the select tool. It stays selected with
  * other tools. Dragging it moves it, and dragging from anywhere else the camera.
  */
 export class Selection {
@@ -34,9 +43,9 @@ export class Selection {
   private readonly camera: THREE.Camera
   private readonly notify: SelectionEvents
   private readonly events = new AbortController()
-  private map: { entities: EntityStore; units: UnitStore } | undefined
+  private map: SelectableMap | undefined
   private selected: Selected | undefined
-  /** The revision of the map's entities and units that the selected one was read at. */
+  /** The revision of the map's things that the selected one was read at. */
   private revision = 0
   private pressed:
     | {
@@ -65,11 +74,11 @@ export class Selection {
   }
 
   /** Selects the same one in another copy of the map, if it is there. */
-  setMap(map: { entities: EntityStore; units: UnitStore }): void {
+  setMap(map: SelectableMap): void {
     const { selected } = this
     this.map = map
     this.pressed = undefined
-    const id = selected?.kind === 'unit' ? map.units.findMatch(selected) : selected && map.entities.findMatch(selected)
+    const id = selected && findMatch(map, selected)
     this.select(selected && id !== undefined ? { kind: selected.kind, id } : undefined)
   }
 
@@ -87,13 +96,17 @@ export class Selection {
   }
 
   private get mapRevision(): number {
-    return this.map ? this.map.entities.revision + this.map.units.revision : 0
+    return this.map ? this.map.entities.revision + this.map.units.revision + this.map.beacons.revision : 0
   }
 
   private read({ kind, id }: SelectedId): Selected | undefined {
     if (kind === 'unit') {
       const unit = this.map?.units.get(id)
       return unit && { ...unit, kind, id }
+    }
+    if (kind === 'beacon') {
+      const beacon = this.map?.beacons.get(id)
+      return beacon && { ...beacon, kind, id }
     }
     const entity = this.map?.entities.get(id)
     return entity && { ...entity, kind, id }
@@ -159,5 +172,13 @@ export class Selection {
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(pointer, this.camera)
     return raycaster
+  }
+}
+
+function findMatch(map: SelectableMap, selected: Selected): number | undefined {
+  switch (selected.kind) {
+    case 'unit': return map.units.findMatch(selected)
+    case 'entity': return map.entities.findMatch(selected)
+    case 'beacon': return map.beacons.findMatch(selected)
   }
 }

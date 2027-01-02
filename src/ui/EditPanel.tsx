@@ -1,5 +1,6 @@
 import { Show } from 'solid-js'
 import { MAX_PATH_SLOPE } from '../editor/path-painter.ts'
+import type { BeaconSettings } from '../editor/beacon-placer.ts'
 import type { ScatterSettings } from '../editor/scatterer.ts'
 import type { RampSize, Tool } from '../editor/terrain-editor.ts'
 import {
@@ -11,13 +12,12 @@ import {
   type BrushSettings,
 } from '../settings.ts'
 import type { UnitSettings } from '../editor/unit-placer.ts'
-import { TEAM_COLORS } from '../render/team-colors.ts'
+import { BEACON_TYPES } from '../world/beacons.ts'
 import { ENTITY_TYPES } from '../world/entity-types.ts'
 import { MIN_PATH_DENSITY } from '../world/paths.ts'
 import type { PlacementProblem } from '../world/unit-placement.ts'
 import { UNIT_TYPES } from '../world/unit-types.ts'
-
-const TEAMS = Object.keys(TEAM_COLORS)
+import { TeamSelect } from './TeamSelect.tsx'
 
 export const TOOLS: readonly { id: Tool; label: string; key: string; gameOnly?: boolean }[] = [
   { id: 'raise', label: 'Raise', key: '1' },
@@ -31,13 +31,14 @@ export const TOOLS: readonly { id: Tool; label: string; key: string; gameOnly?: 
   { id: 'explode', label: 'Explode', key: '9', gameOnly: true },
   { id: 'path', label: 'Path', key: '0' },
   { id: 'unit', label: 'Unit', key: 'u' },
+  { id: 'beacon', label: 'Beacon', key: 'b' },
 ]
 
 /** The shortcut of the select tool, which isn't among the numbered ones. */
 export const SELECT_KEY = 'v'
 
 /** Tools without a brush. */
-const SIZELESS_TOOLS: readonly Tool[] = ['select', 'unit']
+const SIZELESS_TOOLS: readonly Tool[] = ['select', 'unit', 'beacon']
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
 const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
@@ -48,6 +49,7 @@ export function EditPanel(props: {
   inGame: boolean
   scatter: ScatterSettings
   unit: UnitSettings
+  beacon: BeaconSettings
   /** Whether the select tool has something to move. */
   hasSelection: boolean
   /** Why a unit, or what is being moved, can't go where the pointer is. */
@@ -58,6 +60,7 @@ export function EditPanel(props: {
   onBrush: (change: Partial<BrushSettings>) => void
   onScatter: (change: Partial<ScatterSettings>) => void
   onUnit: (change: Partial<UnitSettings>) => void
+  onBeacon: (change: Partial<BeaconSettings>) => void
   onUndo: () => void
   onRedo: () => void
 }) {
@@ -179,22 +182,27 @@ export function EditPanel(props: {
             ))}
           </select>
         </label>
-        <label class="slider">
-          Team
-          <select
-            onChange={(e) => {
-              props.onUnit({ team: TEAMS[e.currentTarget.selectedIndex] })
-              e.currentTarget.blur()
-            }}
-          >
-            {TEAMS.map((team) => (
-              <option selected={team === props.unit.team}>{team}</option>
-            ))}
-          </select>
-        </label>
+        <TeamSelect team={props.unit.team} onChange={(team) => props.onUnit({ team })} />
         <p class="hint">
           {props.placementProblem ? `Can't go here: ${props.placementProblem}` : 'Click to place, drag to turn'}
         </p>
+      </Show>
+      <Show when={props.brush.tool === 'beacon'}>
+        <label class="slider">
+          Type
+          <select
+            onChange={(e) => {
+              props.onBeacon({ type: BEACON_TYPES[e.currentTarget.selectedIndex].name })
+              e.currentTarget.blur()
+            }}
+          >
+            {BEACON_TYPES.map(({ name }) => (
+              <option selected={name === props.beacon.type}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <TeamSelect team={props.beacon.team} onChange={(team) => props.onBeacon({ team })} />
+        <p class="hint">Click to place</p>
       </Show>
       <Show when={props.brush.tool === 'path'}>
         <label class="toggle">

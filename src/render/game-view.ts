@@ -10,6 +10,7 @@ import { LightMap } from '../game/light-map.ts'
 import { LocalMaps, type LocalMap } from '../game/local-map.ts'
 import { Sensing } from '../game/sensing.ts'
 import { SightGrid } from '../game/sight-grid.ts'
+import { beaconsKnownTo, type BeaconStore, type KnownBeacon } from '../world/beacons.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
 import { SQUARE_SIZE } from '../world/ground-layer.ts'
@@ -22,6 +23,7 @@ import { raycastGround } from '../world/raycast.ts'
 import { lightAt, skyBrightness } from '../world/sun.ts'
 import { ScorchMap } from '../world/scorch.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
+import { BeaconRenderer } from './beacon-renderer.ts'
 import { Daylight } from './daylight.ts'
 import { EffectsRenderer } from './effects-renderer.ts'
 import { EntityRenderer } from './entity-renderer.ts'
@@ -48,11 +50,13 @@ export interface GameViewEvents {
   onSelect: (selected: Selected | undefined) => void
 }
 
-/** A unit's map, with the unit itself and the seconds of game time. */
+/** A unit's map, with what else it knows, the seconds of game time and the camera's rotation. */
 export interface LocalMapState {
   map: LocalMap
   unit: Readonly<Unit>
+  beacons: readonly KnownBeacon[]
   now: number
+  yaw: number
 }
 
 export interface RenderStats {
@@ -95,6 +99,8 @@ export class GameView {
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
   private units: UnitStore | undefined
+  private beacons: BeaconStore | undefined
+  private beaconRenderer: BeaconRenderer | undefined
   private localMaps: LocalMaps | undefined
   private sight: SightGrid | undefined
   private sensing: Sensing | undefined
@@ -163,7 +169,7 @@ export class GameView {
   /** Shows a map, from the given camera position or else its center. */
   setMap(map: GameMap, camera?: CameraState): void {
     this.removeMap()
-    const { heightmap, entities, paths, units, hemisphere = DEFAULT_HEMISPHERE } = map
+    const { heightmap, entities, paths, units, beacons, hemisphere = DEFAULT_HEMISPHERE } = map
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     this.ground = new GroundGrid(heightmap)
@@ -176,6 +182,7 @@ export class GameView {
     this.hemisphere = hemisphere
     this.entities = entities
     this.units = units
+    this.beacons = beacons
     this.localMaps = new LocalMaps(units)
     this.lights = new LightMap(this.sight)
     this.sensing = new Sensing(this.sight, this.localMaps)
@@ -188,6 +195,8 @@ export class GameView {
     this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.unitRenderer = new UnitRenderer(heightmap, units)
+    this.beaconRenderer = new BeaconRenderer(heightmap, beacons)
+    this.scene.add(this.beaconRenderer.group)
     this.effectsRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(
       heightmap,
@@ -216,7 +225,8 @@ export class GameView {
   localMapOf(id: number): LocalMapState | undefined {
     const unit = this.units?.get(id)
     const map = this.localMaps?.of(id)
-    return unit && map && { unit, map, now: this.clock.seconds }
+    if (!unit || !map || !this.beacons) return undefined
+    return { unit, map, beacons: beaconsKnownTo(this.beacons, unit), now: this.clock.seconds, yaw: this.rtsCamera.state.yaw }
   }
 
   setOverlay(settings: OverlaySettings): void {
@@ -252,7 +262,7 @@ export class GameView {
       this.scene.remove(part.mesh)
       part.dispose()
     }
-    for (const renderer of [this.entityRenderer, this.unitRenderer]) {
+    for (const renderer of [this.entityRenderer, this.unitRenderer, this.beaconRenderer]) {
       if (!renderer) continue
       this.scene.remove(renderer.group)
       renderer.dispose()
@@ -269,6 +279,8 @@ export class GameView {
     this.sensing = undefined
     this.lights = undefined
     this.unitRenderer = undefined
+    this.beacons = undefined
+    this.beaconRenderer = undefined
     this.fires = undefined
     this.ground = undefined
     this.heightmap = undefined
@@ -315,6 +327,7 @@ export class GameView {
     this.updateSelection()
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
+    this.beaconRenderer?.update(dt, this.rtsCamera.camera)
     this.renderer.render(this.scene, this.rtsCamera.camera)
     this.onFrame(this.clock, this.rtsCamera.state.yaw)
 
@@ -359,22 +372,24 @@ export class GameView {
     // Samples are 1m apart, so the region is also an area in meters.
     this.entityRenderer?.invalidate(region)
     this.unitRenderer?.invalidate()
+    this.beaconRenderer?.invalidate()
   }
 
   /** Finds what was clicked. Things behind a hill don't count. */
   private pick = (raycaster: THREE.Raycaster): SelectedId | undefined => {
-    const { heightmap, entities, units, entityRenderer, unitRenderer } = this
-    if (!heightmap || !entities || !units || !entityRenderer || !unitRenderer) return undefined
+    const { heightmap, entities, units, beacons, entityRenderer, unitRenderer, beaconRenderer } = this
+    if (!heightmap || !entities || !units || !beacons) return undefined
     const { origin, direction } = raycaster.ray
     const ground = raycastGround(heightmap, origin, direction)
-    const unit = unitRenderer.pick(raycaster)
-    const entity = entityRenderer.pick(raycaster)
-    const isUnit = unit !== undefined && (!entity || unit.distance <= entity.distance)
-    const hit = isUnit ? unit : entity
-    // The ground is found less precisely far away.
-    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) {
-      return { kind: isUnit ? 'unit' : 'entity', id: hit.id }
+    let hit: (SelectedId & { distance: number }) | undefined
+    for (const [kind, renderer] of [
+      ['unit', unitRenderer], ['entity', entityRenderer], ['beacon', beaconRenderer],
+    ] as const) {
+      const found = renderer?.pick(raycaster)
+      if (found && (!hit || found.distance < hit.distance)) hit = { ...found, kind }
     }
+    // The ground is found less precisely far away.
+    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) return { kind: hit.kind, id: hit.id }
     if (!ground) return undefined
     let nearest: SelectedId | undefined
     let nearestDistance = PICK_DISTANCE
@@ -390,6 +405,7 @@ export class GameView {
     for (const [id, unit] of units.entries()) {
       if (!unitType(unit.type).operatesOn.air) consider({ kind: 'unit', id }, unit)
     }
+    for (const [id, beacon] of beacons.entries()) consider({ kind: 'beacon', id }, beacon)
     return nearest
   }
 
@@ -408,6 +424,7 @@ export class GameView {
   /** Radius of the ring around something selected, or undefined while its model is loading. */
   private reachOf(selected: Selected): number | undefined {
     if (selected.kind === 'unit') return unitType(selected.type).footprint * 1.4
+    if (selected.kind === 'beacon') return 1.5
     const box = this.entityRenderer?.modelOf(selected.type)?.geometry.boundingBox
     return box ? Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) * selected.scale : undefined
   }
