@@ -115,6 +115,7 @@ export function EditPanel(props: {
       </Show>
       <Show when={props.brush.tool === null}>
         <p class="hint">Turn: right-drag, {ALT_KEY}-drag, or Q E R F</p>
+        <p class="hint">Zoom: scroll, pinch or Shift-drag</p>
       </Show>
       <Show when={props.brush.tool === 'select'}>
         <p class="hint">{selectHint(props.placementProblem, props.hasSelection)}</p>

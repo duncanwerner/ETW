@@ -10,17 +10,28 @@ const START_DISTANCE = 250
 const MIN_PITCH = THREE.MathUtils.degToRad(30)
 const MAX_PITCH = THREE.MathUtils.degToRad(89)
 const GROUND_CLEARANCE = 3
+/** How much the distance changes for each pixel, as a power of e. */
+const WHEEL_ZOOM = 0.0015
+const DRAG_ZOOM = 0.006
+/** Browsers report pinching in much smaller steps than scrolling. */
+const PINCH_ZOOM = 0.01
+/** In pixels. A wheel with Ctrl looks like pinching, but has large steps. */
+const MAX_PINCH_STEP = 25
 
 const KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF',
   'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
 ])
 
+/** In pixels, as in mouse events. */
+type CursorPosition = Pick<MouseEvent, 'clientX' | 'clientY'>
+
 /**
  * Orbits a target point on the ground.
  * Left or middle drag and WASD/arrows pan, and the wheel zooms toward the cursor.
  * Right drag rotates and tilts, as does left drag with Alt (Option on a Mac) for
- * trackpads. Q/E rotate and R/F tilt.
+ * trackpads. Q/E rotate and R/F tilt. Left drag with Shift zooms, as does
+ * pinching a trackpad.
  */
 export class RtsCamera {
   readonly camera = new THREE.PerspectiveCamera(FOV)
@@ -36,7 +47,15 @@ export class RtsCamera {
   private pitch = THREE.MathUtils.degToRad(50)
   private heightmap: Heightmap | undefined
   private readonly keys = new Set<string>()
-  private drag: { pointerId: number; mode: 'pan' | 'rotate'; anchor: THREE.Vector3 } | undefined
+  private drag: {
+    pointerId: number
+    mode: 'pan' | 'rotate' | 'zoom'
+    /** The place on the ground where it started, and the same on the screen. */
+    anchor: THREE.Vector3
+    start: CursorPosition
+  } | undefined
+  /** The distance when a pinch started, in Safari. */
+  private pinchStart: number | undefined
   private readonly raycaster = new THREE.Raycaster()
 
   constructor(element: HTMLElement) {
@@ -47,6 +66,9 @@ export class RtsCamera {
     element.addEventListener('pointerup', this.onPointerEnd, { signal })
     element.addEventListener('pointercancel', this.onPointerEnd, { signal })
     element.addEventListener('wheel', this.onWheel, { signal, passive: false })
+    // Only Safari has these. Others report pinching as a wheel with Ctrl.
+    element.addEventListener('gesturestart', this.onGesture, { signal })
+    element.addEventListener('gesturechange', this.onGesture, { signal })
     element.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
     window.addEventListener('keydown', this.onKeyDown, { signal })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal })
@@ -152,7 +174,7 @@ export class RtsCamera {
   }
 
   /** Where the cursor points on a horizontal plane at the given height. */
-  private pointOnPlane(event: MouseEvent, y: number): THREE.Vector3 | null {
+  private pointOnPlane(event: CursorPosition, y: number): THREE.Vector3 | null {
     const rect = this.element.getBoundingClientRect()
     const ndc = new THREE.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -164,7 +186,7 @@ export class RtsCamera {
   }
 
   /** Shifts the target so the cursor points at `anchor` again. */
-  private moveUnderCursor(event: MouseEvent, anchor: THREE.Vector3): void {
+  private moveUnderCursor(event: CursorPosition, anchor: THREE.Vector3): void {
     const point = this.pointOnPlane(event, anchor.y)
     if (!point) return
     this.target.x += anchor.x - point.x
@@ -175,12 +197,18 @@ export class RtsCamera {
 
   private onPointerDown = (event: PointerEvent): void => {
     const rotates = event.button === 2 || (event.button === 0 && event.altKey)
-    if (this.drag || (event.button === 0 && !rotates && !this.leftButtonPans)) return
+    const zooms = event.button === 0 && event.shiftKey && !rotates
+    if (this.drag || (event.button === 0 && !rotates && !zooms && !this.leftButtonPans)) return
     const anchor = this.pointOnPlane(event, this.target.y)
     if (!anchor) return
     event.preventDefault() // Stops middle-click autoscroll.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    this.drag = { pointerId: event.pointerId, mode: rotates ? 'rotate' : 'pan', anchor }
+    this.drag = {
+      pointerId: event.pointerId,
+      mode: rotates ? 'rotate' : zooms ? 'zoom' : 'pan',
+      anchor,
+      start: { clientX: event.clientX, clientY: event.clientY },
+    }
     this.element.setPointerCapture(event.pointerId)
   }
 
@@ -188,6 +216,8 @@ export class RtsCamera {
     if (this.drag?.pointerId !== event.pointerId) return
     if (this.drag.mode === 'pan') {
       this.moveUnderCursor(event, this.drag.anchor)
+    } else if (this.drag.mode === 'zoom') {
+      this.zoomTo(this.distance * Math.exp(event.movementY * DRAG_ZOOM), this.drag.start, this.drag.anchor)
     } else {
       this.yaw -= event.movementX * 0.005
       this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.005, MIN_PITCH, MAX_PITCH)
@@ -201,13 +231,26 @@ export class RtsCamera {
 
   private onWheel = (event: WheelEvent): void => {
     event.preventDefault()
-    const anchor = this.pointOnPlane(event, this.target.y)
     // Some browsers report whole lines (about 33px) instead of pixels.
     const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY
-    const distance = this.distance * Math.exp(pixels * 0.0015)
+    const change = event.ctrlKey
+      ? THREE.MathUtils.clamp(pixels, -MAX_PINCH_STEP, MAX_PINCH_STEP) * PINCH_ZOOM
+      : pixels * WHEEL_ZOOM
+    this.zoomTo(this.distance * Math.exp(change), event)
+  }
+
+  private onGesture = (event: Event): void => {
+    event.preventDefault() // Or the whole page would zoom.
+    const gesture = event as Event & CursorPosition & { scale: number }
+    if (event.type === 'gesturestart' || this.pinchStart === undefined) this.pinchStart = this.distance
+    this.zoomTo(this.pinchStart / gesture.scale, gesture)
+  }
+
+  /** Changes the distance, and keeps a place on the ground under the cursor. */
+  private zoomTo(distance: number, cursor: CursorPosition, anchor = this.pointOnPlane(cursor, this.target.y)): void {
     this.distance = THREE.MathUtils.clamp(distance, MIN_DISTANCE, this.maxDistance())
     this.apply()
-    if (anchor) this.moveUnderCursor(event, anchor)
+    if (anchor) this.moveUnderCursor(cursor, anchor)
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {

@@ -139,7 +139,7 @@ export class Selection {
 
   private onPointerDown = (event: PointerEvent): void => {
     // Dragging with Alt rotates the camera instead.
-    if (!this.enabled || event.button !== 0 || event.altKey) return
+    if (!this.enabled || event.button !== 0 || event.altKey || event.shiftKey) return
     this.pressed = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
     const { selected } = this
     if (!selected) return
