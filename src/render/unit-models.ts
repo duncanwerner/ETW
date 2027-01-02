@@ -1,5 +1,30 @@
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeScene } from './entity-models.ts'
+
+export interface UnitModel {
+  /** From the most to the least detailed. */
+  levels: readonly { geometry: THREE.BufferGeometry; /** In meters from the camera. */ upTo: number }[]
+  material: THREE.Material
+}
+
+/** Models from files, in `public/`. See README.md for how to get them. */
+const FILES: Record<string, { directory: string; levels: { file: string; upTo: number }[]; turn: number }> = {
+  auroch: {
+    directory: 'placeholder/auroch/',
+    levels: [
+      { file: 'lod1.glb', upTo: 40 },
+      { file: 'lod2.glb', upTo: 150 },
+      { file: 'lod3.glb', upTo: Infinity },
+    ],
+    turn: -Math.PI / 2, // It faces west in the file.
+  },
+}
+/** How strongly the color of the team tints all of a model that has textures. */
+const TEAM_TINT = 0.5
+/** Makes the dark camouflage stand out from the ground. */
+const BRIGHTNESS = 1.8
 
 /** Multiplied by the color of the team. */
 const TEAM = 1
@@ -24,6 +49,7 @@ const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
     box(1.7, 0.8, 2, 0, 2, 0.3, TEAM),
     box(0.3, 0.3, 3, 0, 2.05, -2.1, DARK),
   ],
+  auroch: () => MODELS.tank().map((part) => part.scale(1.6, 1.4, 1.6)),
   hovercraft: () => [
     box(3.4, 0.7, 5.2, 0, 0.35, 0, DARK),
     box(3, 0.5, 4.8, 0, 0.95, 0, TEAM),
@@ -44,9 +70,69 @@ const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
 }
 
 const geometries = new Map<string, THREE.BufferGeometry>()
+const paintedMaterial = new THREE.MeshLambertMaterial({ vertexColors: true })
+const loaded = new Map<string, Promise<UnitModel | undefined>>()
 
-/** The model of a unit type, or a plain block if it has none. Shared, so not to be disposed of. */
-export function unitModel(typeName: string): THREE.BufferGeometry {
+/** The simple model of a unit type, or a plain block if it has none. Shared, so not to be disposed of. */
+export function simpleUnitModel(typeName: string): UnitModel {
+  return { levels: [{ geometry: simpleShape(typeName), upTo: Infinity }], material: paintedMaterial }
+}
+
+/** Loads the real model of a unit type. Gives undefined if it has none or it is missing. Shared too. */
+export function loadUnitModel(typeName: string): Promise<UnitModel | undefined> {
+  let model = loaded.get(typeName)
+  if (!model) {
+    model = load(typeName).catch((error: unknown) => {
+      console.warn(`Using a stand-in for the "${typeName}" model. See README.md.`, error)
+      return undefined
+    })
+    loaded.set(typeName, model)
+  }
+  return model
+}
+
+async function load(typeName: string): Promise<UnitModel | undefined> {
+  if (!Object.hasOwn(FILES, typeName)) return undefined
+  const { directory, levels, turn } = FILES[typeName]
+  const base = import.meta.env.BASE_URL + directory
+  const models = new GLTFLoader()
+  const textures = new THREE.TextureLoader()
+  const [color, team, ...geometries] = await Promise.all([
+    textures.loadAsync(`${base}color.png`),
+    textures.loadAsync(`${base}team.png`),
+    ...levels.map(async ({ file, upTo }) => {
+      const { scene } = await models.loadAsync(base + file)
+      const geometry = mergeScene(scene, ['position', 'normal', 'uv']).rotateY(turn)
+      geometry.computeBoundingSphere()
+      return { geometry, upTo }
+    }),
+  ])
+  color.colorSpace = THREE.SRGBColorSpace
+  // The way around in glTF files.
+  color.flipY = team.flipY = false
+  color.anisotropy = 4
+  return { levels: geometries, material: createTeamMaterial(color, team) }
+}
+
+/** A material with the color of the team in the places that the mask gives, and a tint of it elsewhere. */
+function createTeamMaterial(map: THREE.Texture, mask: THREE.Texture): THREE.Material {
+  const material = new THREE.MeshLambertMaterial({ map, color: new THREE.Color().setScalar(BRIGHTNESS), side: THREE.DoubleSide })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.teamMask = { value: mask }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D teamMask;')
+      .replace('#include <color_fragment>', /* glsl */ `
+        #ifdef USE_MAP
+          // Keeps the light and dark of the texture.
+          float brightness = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 tinted = mix(diffuseColor.rgb, vColor.rgb * brightness * 4.0, ${TEAM_TINT.toFixed(2)});
+          diffuseColor.rgb = mix(tinted, vColor.rgb, texture2D(teamMask, vMapUv).r);
+        #endif`)
+  }
+  return material
+}
+
+function simpleShape(typeName: string): THREE.BufferGeometry {
   let geometry = geometries.get(typeName)
   if (!geometry) {
     const parts = Object.hasOwn(MODELS, typeName) ? MODELS[typeName]() : [box(3, 3, 3, 0, 1.5, 0, TEAM)]

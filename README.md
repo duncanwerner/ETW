@@ -66,6 +66,18 @@ To get them:
 
 `src/world/entity-types.ts` decides which model each entity type uses.
 
+The `auroch` unit uses a free sample tank by [MiaCat Studios](https://miacatt.itch.io). Its license allows
+using it in a game, but not passing on the files, so everyone has to download `Auroch_Free_Sample.zip`
+and prepare it, which needs `unzip`:
+
+```sh
+npm run prepare-auroch -- path/to/Auroch_Free_Sample.zip
+```
+
+This writes three levels of detail without textures, and the textures they share, to
+`public/placeholder/auroch/`. It can be run again at any time. Textures are 2048 pixels wide, unless
+you add another size, such as `1024`. Without the files, simple shapes stand in for the tank.
+
 ## Asset browser
 
 With the dev server running, <http://localhost:5173/assets.html> shows every model and image in
@@ -126,6 +138,7 @@ done
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
   The effects lab shows all of them, and the game uses burning trees and explosions.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
+- `scripts/`: prepares downloaded art for the game.
 - `tests/`: unit tests for everything that works without a GPU.
 
 Conventions and decisions:
@@ -148,6 +161,8 @@ Conventions and decisions:
   land, water and air, with a top speed for each.
 - Values that change for a while, such as the speed on a path, are worked out when needed and never
   stored, so they can't get stuck.
+- Units with a real model, listed in `src/render/unit-models.ts`, are drawn in less detail the farther they
+  are from the camera, with one batch for each level. The color of their team tints the whole model.
 - Towers occupy cells and block movement, like rocks. They line up with the grid.
 - Units have imperfect information. Each keeps a map of its surroundings in `src/game/local-map.ts`,
   and must decide by that and not by what is true. Only its sensors add to it, what it bumps into, and

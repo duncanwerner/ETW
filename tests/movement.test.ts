@@ -52,7 +52,7 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
 }
 
 test('units drive to the goal of their team and stop near it', () => {
-  for (const type of ['infantry', 'tank', 'hovercraft']) {
+  for (const type of ['infantry', 'tank', 'auroch', 'hovercraft']) {
     const { units, movement, collisions, add, goal, run, distance } = setup()
     const id = add(type, 40, 60)
     const other = add(type, 40, 200, EAST, 'blue')
@@ -229,7 +229,7 @@ test('what units do is up to their strategy, which only sees what they know', ()
 })
 
 test('units drive around what they see, without touching it', () => {
-  for (const type of ['infantry', 'tank', 'hovercraft']) {
+  for (const type of ['infantry', 'tank', 'auroch', 'hovercraft']) {
     const { add, addEntity, goal, run, distance, collisions } = setup()
     const id = add(type, 40, 101)
     for (let z = 81; z <= 121; z += 4) addEntity('medium rock', 101, z)

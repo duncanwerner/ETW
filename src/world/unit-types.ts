@@ -49,6 +49,14 @@ export interface UnitType {
 const NOWHERE = { land: false, water: false, air: false }
 const STILL = { land: 0, water: 0, air: 0 }
 
+const TANK_SENSORS: readonly Sensor[] = [
+  { kind: 'vision', range: 80, fieldOfView: 50, direction: 0, typeRange: 50, teamRange: 35, integrityRange: 40 },
+  {
+    kind: 'lidar', range: 50, fieldOfView: 15, direction: 0,
+    sweep: { angle: 360, period: 4 }, typeRange: 30, teamRange: 0, integrityRange: 30,
+  },
+]
+
 /** Placeholders for trying things out, like their models. */
 export const UNIT_TYPES: readonly UnitType[] = [
   {
@@ -91,13 +99,19 @@ export const UNIT_TYPES: readonly UnitType[] = [
     maxSlope: 30, maxDepth: 1.5, minDepth: 0, altitude: 0,
     strength: 0.7, combustible: false, footprint: 2.5, tilts: true,
     height: 2.4, eyeHeight: 2.4,
-    sensors: [
-      { kind: 'vision', range: 80, fieldOfView: 50, direction: 0, typeRange: 50, teamRange: 35, integrityRange: 40 },
-      {
-        kind: 'lidar', range: 50, fieldOfView: 15, direction: 0,
-        sweep: { angle: 360, period: 4 }, typeRange: 30, teamRange: 0, integrityRange: 30,
-      },
-    ],
+    sensors: TANK_SENSORS,
+    lamp: { range: 60, fieldOfView: 50, direction: 0 },
+  },
+  {
+    // A tank with a real model, at its real size.
+    name: 'auroch',
+    operatesOn: { ...NOWHERE, land: true },
+    maxSpeed: { ...STILL, land: 6 },
+    minSpeed: 0, acceleration: 3, turnRate: 45, pivots: true,
+    maxSlope: 30, maxDepth: 1.5, minDepth: 0, altitude: 0,
+    strength: 0.7, combustible: false, footprint: 4, tilts: true,
+    height: 3.3, eyeHeight: 3.3,
+    sensors: TANK_SENSORS,
     lamp: { range: 60, fieldOfView: 50, direction: 0 },
   },
   {

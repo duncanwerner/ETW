@@ -8,7 +8,8 @@
     "tunnel": "cloudflared tunnel --url http://localhost:5173",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "prepare-auroch": "node scripts/prepare-auroch.ts"
   },
   "dependencies": {
     "@solidjs/web": "^2.0.5",
@@ -19,6 +20,7 @@
     "@solidjs/vite-plugin": "^3.0.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "sharp": "^0.35.6",
     "typescript": "~7.1.2",
     "vite": "^8.4.5"
   }

@@ -477,7 +477,7 @@ export class GameView {
       this.groundOverlay.updateBlocked(towers)
       this.sight?.update(towers)
     }
-    this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing')
+    this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing', this.rtsCamera.camera.position)
   }
 
   private reportStats(now: number): void {

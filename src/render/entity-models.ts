@@ -55,6 +55,11 @@ async function load(typeName: string): Promise<EntityModel> {
   }
 }
 
+/** Merges all meshes of a scene into one geometry, with only the given attributes. */
+export function mergeScene(scene: THREE.Object3D, attributes: string[]): THREE.BufferGeometry {
+  return merge(meshesIn(scene).map((mesh) => extract(mesh, attributes)), false)
+}
+
 type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
 
 function meshesIn(scene: THREE.Object3D): ModelMesh[] {
