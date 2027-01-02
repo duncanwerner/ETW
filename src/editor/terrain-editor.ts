@@ -18,7 +18,7 @@ import { ZoneDrawer, type ZoneSettings } from './zone-drawer.ts'
 
 export const TOOL_IDS = [
   'select',
-  'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
+  'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode', 'lightning',
   'path', 'unit', 'beacon', 'zone',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
@@ -65,6 +65,8 @@ export interface EditorEvents {
   onPlacement: (problem: PlacementProblem | undefined) => void
   /** The explode tool was used at a place, with a radius in meters. */
   onExplode: (at: Point, radius: number) => void
+  /** The same for the lightning tool. */
+  onLightning: (at: Point, radius: number) => void
   onIgnite: (radius: number, from: Point, to: Point) => void
 }
 
@@ -382,6 +384,8 @@ export class TerrainEditor {
       this.clickZone(start)
     } else if (tool === 'explode') {
       this.notify.onExplode(start, radius)
+    } else if (tool === 'lightning') {
+      this.notify.onLightning(start, radius)
     } else if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }
     } else {

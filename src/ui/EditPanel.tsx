@@ -30,6 +30,7 @@ export const TOOLS: readonly { id: Tool; label: string; key: string; gameOnly?: 
   { id: 'erase', label: 'Erase', key: '7' },
   { id: 'ignite', label: 'Ignite', key: '8', gameOnly: true },
   { id: 'explode', label: 'Explode', key: '9', gameOnly: true },
+  { id: 'lightning', label: 'Lightning', key: 'l', gameOnly: true },
   { id: 'path', label: 'Path', key: '0' },
   { id: 'unit', label: 'Unit', key: 'u' },
   { id: 'beacon', label: 'Beacon', key: 'b' },

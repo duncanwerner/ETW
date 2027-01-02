@@ -21,7 +21,7 @@ reach the dev server, including the source code, so stop it when you are done.
 | Zoom | Wheel, scroll or pinch, or Shift-drag up and down | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
 | Follow a unit | Select it and press Follow in its panel. Moving the camera ends it | |
-| Choose a tool | | 1 to 9 and 0, U for Unit, B for Beacon, Z for Zone, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9 and 0, L for Lightning, U for Unit, B for Beacon, Z for Zone, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Turn a unit | Drag while placing it | |
 | Move what is selected | Drag it with the Select tool | |
@@ -37,7 +37,7 @@ start while time passes.
 
 The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
 and returns to the map as it was. Each game goes differently, and Replay plays the last one again: it goes
-the same way until you do something different. The Ignite and Explode tools are only there during a game.
+the same way until you do something different. The Ignite, Explode and Lightning tools are only there during a game.
 
 During a game, units make their way to the nearest goal beacon of their team, and stop near it. Select
 one to see what it knows, what it is doing and the route it plans, as a yellow line. Red circles on its
@@ -142,8 +142,8 @@ The bolt of lightning isn't made of particles: its shape and timing are in `src/
   sense, know, want and do.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
-  The effects lab shows all of them, and the game uses burning trees and explosions.
-  `lightning.ts` makes up and draws bolts, which only the lab has so far.
+  The effects lab shows all of them, and the game uses burning trees, explosions
+  and lightning. `lightning.ts` makes up and draws the bolts.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `scripts/`: prepares downloaded art for the game.
 - `tests/`: unit tests for everything that works without a GPU.
@@ -242,7 +242,8 @@ Conventions and decisions:
   only for show: they drift in real time, like the waves, and nothing in a game depends on them.
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
   things with the same formula that fires spread with. They dig craters into the game's copy of the
-  map, which get deeper with each blast up to a limit.
+  map, which get deeper with each blast up to a limit. Lightning is an explosion to the simulation,
+  and only looks different. The shape of a bolt is random, as nothing depends on it.
 - `effects-renderer.ts` draws explosions, and the trees that are partly burned, one by one.
   `entity-renderer.ts` draws all other entities in batches, including charred trees.
 - Anything that happens in a game runs on the seconds that the game clock returns, not on real time,

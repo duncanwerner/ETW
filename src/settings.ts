@@ -14,6 +14,8 @@ export interface Settings {
   showContours: boolean
   /** Shows clouds and their shadows. */
   showClouds: boolean
+  /** Lights up the whole map for a moment when lightning strikes. */
+  skyFlash: boolean
   /** Shows zones at all times, and not only when they matter. */
   showZones: boolean
   brush: BrushSettings
@@ -105,7 +107,7 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
     return { ...defaults }
   }
   if (typeof saved !== 'object' || saved === null) return { ...defaults }
-  const { showContours, showClouds, showZones, overlay, time, lockSun, camera, ...rest } = saved as Record<string, unknown>
+  const { showContours, showClouds, skyFlash, showZones, overlay, time, lockSun, camera, ...rest } = saved as Record<string, unknown>
   // Settings saved by earlier versions lack the newer fields of these.
   const brush = { ...defaults.brush, ...(rest.brush as object | undefined) }
   const unit = { ...defaults.unit, ...(rest.unit as object | undefined) }
@@ -114,6 +116,7 @@ export function parseSettings(json: string | null, defaults: Settings): Settings
   return {
     showContours: typeof showContours === 'boolean' ? showContours : defaults.showContours,
     showClouds: typeof showClouds === 'boolean' ? showClouds : defaults.showClouds,
+    skyFlash: typeof skyFlash === 'boolean' ? skyFlash : defaults.skyFlash,
     showZones: typeof showZones === 'boolean' ? showZones : defaults.showZones,
     brush: isBrush(brush) ? brush : defaults.brush,
     scatter: isScatter(scatter) ? scatter : defaults.scatter,

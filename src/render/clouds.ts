@@ -9,7 +9,7 @@ const ALTITUDE = 180
 /** Clouds appear as the camera rises this far above them, and shadows as the ground drops this far below. */
 const CAMERA_CLEARANCE = 120
 const SHADOW_CLEARANCE = 30
-const CLOUD_HEIGHT = SEA_LEVEL + ALTITUDE
+export const CLOUD_HEIGHT = SEA_LEVEL + ALTITUDE
 /** How fast the two layers of noise drift to the east, in meters per second. */
 const DRIFT = 7
 const WISP_DRIFT = 10
@@ -22,6 +22,8 @@ const MAX_SHADE = 0.6
 /** Clouds appear between these distances of the camera, as shares of the map's diagonal. */
 const FADE_START = 0.3
 const FADE_END = 0.8
+/** How far lightning lights up the clouds around it, in meters. */
+const FLASH_REACH = 170
 /** The lowest sun that shadows are placed for, or they would race across the map. */
 const LOWEST_SUN = 0.2
 
@@ -47,6 +49,8 @@ export class Clouds {
     color: { value: new THREE.Color() },
     opacity: { value: 0 },
     mapSize: { value: new THREE.Vector2() },
+    /** Where lightning leaves the clouds, and how bright it is. */
+    flash: { value: new THREE.Vector3() },
   }
   private readonly skyColor = new THREE.Color()
 
@@ -91,6 +95,11 @@ export class Clouds {
     this.look.color.value
       .copy(direct.color).multiplyScalar(direct.intensity / Math.PI)
       .add(this.skyColor.copy(ambient.color).multiplyScalar(ambient.intensity / Math.PI))
+  }
+
+  /** Lights up the clouds around a place, with a brightness from 0 to 1. */
+  setFlash(x: number, z: number, brightness: number): void {
+    this.look.flash.value.set(x, z, brightness)
   }
 
   dispose(): void {
@@ -158,13 +167,18 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 color;
   uniform float opacity;
   uniform vec2 mapSize;
+  uniform vec3 flash;
   ${CLOUD_GLSL}
 
   void main() {
     // Thins out toward the edges of the map, where the clouds end.
     vec2 toEdge = min(vPosition, mapSize - vPosition) / (0.15 * min(mapSize.x, mapSize.y));
     float inside = smoothstep(0.0, 1.0, toEdge.x) * smoothstep(0.0, 1.0, toEdge.y);
-    gl_FragColor = vec4(color, opacity * inside * cloudAt(vPosition));
+    vec2 fromFlash = (vPosition - flash.xy) / ${FLASH_REACH.toFixed(1)};
+    float lit = flash.z * exp(-dot(fromFlash, fromFlash));
+    // Even where there are hardly any clouds, some haze lights up.
+    float thickness = min(cloudAt(vPosition) + 0.3 * lit, 1.0);
+    gl_FragColor = vec4(color + vec3(0.9, 1.1, 1.6) * lit, opacity * inside * thickness);
     #include <colorspace_fragment>
   }
 `

@@ -15,6 +15,12 @@ export interface Strand {
   isBranch: boolean
 }
 
+/** Bolts lean to one side by this much, in meters, or from above they would only be dots. */
+const LEAN = [30, 60] as const
+/** Bolts are at least this high, where the ground is near the clouds or above them. */
+const MIN_HEIGHT = 100
+/** How much brighter the light of the sky gets when lightning strikes. */
+export const SKY_FLASH = 2
 /** In seconds. */
 const DURATION = 0.45
 /** Strikes at once, and flickers twice as more current follows the same path. */
@@ -37,8 +43,8 @@ const BRANCH_COUNT = 9
 const CORE_WIDTH = 0.3
 const GLOW_WIDTH = 7
 /** The same in pixels at the least, to show from any distance. */
-const CORE_PIXELS = 1.6
-const GLOW_PIXELS = 12
+const CORE_PIXELS = 1.2
+const GLOW_PIXELS = 6
 /** The glow is too wide to follow each bend, so it skips most points: it has one for this many. */
 const GLOW_STEP = 8
 
@@ -75,6 +81,18 @@ export function createStrands(from: Point, to: Point, amount = 1, random: () => 
   return strands
 }
 
+/** A bolt from the clouds, at a height in meters, to a place. It looks different each time. */
+export function strike(at: Point, cloudHeight: number, amount = 1, width = 1): Lightning {
+  const angle = Math.random() * 2 * Math.PI
+  const lean = LEAN[0] + (LEAN[1] - LEAN[0]) * Math.random()
+  const from = {
+    x: at.x + Math.cos(angle) * lean,
+    y: Math.max(cloudHeight, at.y + MIN_HEIGHT),
+    z: at.z + Math.sin(angle) * lean,
+  }
+  return new Lightning(createStrands(from, at, amount), from, width)
+}
+
 /** Halves a line over and over, each time pushing the middle aside. */
 function jagged(from: Point, to: Point, detail: number, random: () => number): Point[] {
   let points = [from, to]
@@ -98,6 +116,8 @@ function jagged(from: Point, to: Point, detail: number, random: () => number): P
 /** One bolt of lightning, from the moment it strikes. What happens on the ground is up to others. */
 export class Lightning {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  /** Where it leaves the clouds. */
+  readonly origin: Point
   private age = 0
   private readonly uniforms = {
     brightness: { value: 1 },
@@ -107,7 +127,8 @@ export class Lightning {
     width: { value: 1 },
   }
 
-  constructor(strands: readonly Strand[], width = 1) {
+  constructor(strands: readonly Strand[], origin: Point, width = 1) {
+    this.origin = origin
     this.uniforms.width.value = width
     this.mesh = new THREE.Mesh(createGeometry(strands), new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -210,6 +231,9 @@ const VERTEX_SHADER = /* glsl */ `
     vec4 center = modelViewMatrix * vec4(position, 1.0);
     vec3 along = mat3(modelViewMatrix) * direction;
     vec3 across = cross(along, center.xyz);
+    // Where the bolt points at the camera, more of its glow overlaps on the screen.
+    float turned = length(across) / max(length(along) * length(center.xyz), 1e-5);
+    vStrength *= mix(1.0, turned, vGlow);
     across /= max(length(across), 1e-5);
     float pixels = mix(${CORE_PIXELS.toFixed(1)}, ${GLOW_PIXELS.toFixed(1)}, vGlow);
     float meters = mix(${CORE_WIDTH.toFixed(2)}, ${GLOW_WIDTH.toFixed(2)}, vGlow) * width;

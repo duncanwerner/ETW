@@ -59,6 +59,7 @@ function App() {
   const settings = loadSettings({
     showContours: true,
     showClouds: true,
+    skyFlash: true,
     showZones: false,
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
@@ -340,6 +341,7 @@ function App() {
     updateOverlay({})
     view.setContours(settings.showContours)
     view.setClouds(settings.showClouds)
+    view.skyFlash = settings.skyFlash
     view.alwaysShowZones = settings.showZones
     view.sunLocked = settings.lockSun
     void loadMap()
@@ -373,6 +375,11 @@ function App() {
   const toggleClouds = (show: boolean) => {
     settings.showClouds = show
     view?.setClouds(show)
+  }
+
+  const toggleSkyFlash = (flash: boolean) => {
+    settings.skyFlash = flash
+    if (view) view.skyFlash = flash
   }
 
   const toggleContours = (show: boolean) => {
@@ -431,6 +438,14 @@ function App() {
             onChange={(e) => toggleClouds(e.currentTarget.checked)}
           />
           Clouds
+        </label>
+        <label class="toggle" title="Lights up the whole map for a moment when lightning strikes">
+          <input
+            type="checkbox"
+            checked={settings.skyFlash}
+            onChange={(e) => toggleSkyFlash(e.currentTarget.checked)}
+          />
+          Lightning flashes
         </label>
         <label class="toggle" title="Otherwise they only show while you place a tower or work on zones">
           <input

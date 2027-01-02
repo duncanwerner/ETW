@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
+import { SKY_FLASH } from '../effects/lightning.ts'
 import { positionOf, Selection, type Selected, type SelectedId } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
 import { GameClock } from '../game/game-clock.ts'
@@ -78,6 +79,12 @@ const PICK_DISTANCE = 3
 /** The same for corners of zones, as a share of the distance to the camera where that is more. */
 const CORNER_PICK_SHARE = 0.012
 
+/** On the ground, in meters. */
+interface Position {
+  x: number
+  z: number
+}
+
 function randomSeed(): number {
   return Math.floor(Math.random() * 2 ** 32)
 }
@@ -91,6 +98,8 @@ export class GameView {
   sunLocked = false
   /** Shows zones at all times, and not only when they matter. */
   alwaysShowZones = false
+  /** Lights up the whole map for a moment when lightning strikes. */
+  skyFlash = true
   /** Shows what the sensors of the selected unit see. */
   sensorView = false
   private readonly renderer: THREE.WebGLRenderer
@@ -159,6 +168,7 @@ export class GameView {
       onRamp: events.onRamp,
       onPlacement: events.onPlacement,
       onExplode: this.explode,
+      onLightning: this.strike,
       onIgnite: (radius, from, to) => this.simulation?.ignite(radius, from, to),
     })
     this.selection = new Selection(canvas, this.rtsCamera.camera, {
@@ -356,7 +366,7 @@ export class GameView {
     this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing', this.rtsCamera.camera.position)
     if (simulation) this.groundOverlay.lampLight.update(simulation.lights, skyBrightness(this.shownHour))
     this.effectsRenderer.group.visible = this.clock.state !== 'stopped'
-    this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
+    this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight, this.pixelSize)
     const { areZonesShown } = this
     this.groundOverlay.zones.update(areZonesShown)
     if (this.zonePosts) this.zonePosts.group.visible = areZonesShown
@@ -410,6 +420,9 @@ export class GameView {
 
   private updateLight(dt: number): void {
     this.daylight.setHour(this.shownHour, this.hemisphere)
+    const bolt = this.skyFlash ? this.effectsRenderer.brightestBolt : undefined
+    this.daylight.ambient.intensity += SKY_FLASH * (bolt?.skyBrightness ?? 0)
+    this.clouds.setFlash(bolt?.origin.x ?? 0, bolt?.origin.z ?? 0, bolt?.skyBrightness ?? 0)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera
@@ -418,12 +431,20 @@ export class GameView {
     this.clouds.update(dt, this.daylight, camera, state.distance, extent)
   }
 
-  private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {
-    const { simulation } = this
-    if (!simulation) return
+  private explode = ({ x, z }: Position, radius: number): void => {
     // First, to start from the ground as it was.
     this.effectsRenderer.explode(x, z, radius)
-    const changed = simulation.explode({ x, z }, radius)
+    this.blast({ x, z }, radius)
+  }
+
+  /** Lightning does what an explosion does, and only looks different. */
+  private strike = ({ x, z }: Position, radius: number): void => {
+    this.effectsRenderer.strike(x, z, radius)
+    this.blast({ x, z }, radius)
+  }
+
+  private blast(at: Position, radius: number): void {
+    const changed = this.simulation?.explode(at, radius)
     if (changed) this.updateGround(changed)
   }
 

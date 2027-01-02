@@ -2,18 +2,22 @@ import * as THREE from 'three'
 import { BurningTree } from '../effects/burning-tree.ts'
 import { EffectLights, lightOnSmoke } from '../effects/effect-lights.ts'
 import { EFFECTS } from '../effects/effect-types.ts'
-import { Effect } from '../effects/effect.ts'
+import { Effect, type EffectType } from '../effects/effect.ts'
+import { strike, type Lightning } from '../effects/lightning.ts'
 import { ParticleRenderer } from '../effects/particle-renderer.ts'
 import { loadSheet, type Sheet } from '../effects/sheets.ts'
 import { variationAt } from '../game/fires.ts'
 import { burnStage } from '../world/burning.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { SEA_LEVEL, type Heightmap } from '../world/heightmap.ts'
+import { CLOUD_HEIGHT } from './clouds.ts'
 import type { Daylight } from './daylight.ts'
 import type { EntityModel } from './entity-models.ts'
 
 const TREE_FIRE = EFFECTS.tree.animated
 const EXPLOSION = EFFECTS.explosion.animated
+/** Uses the same sprites as the explosion. */
+const LIGHTNING = EFFECTS.lightning.animated
 /** How far the shock ring of the explosion goes at scale 1, in meters. */
 const EXPLOSION_RADIUS = 9
 /** In meters per second, toward the east. */
@@ -29,7 +33,7 @@ interface EffectsMap {
 }
 
 /**
- * Draws explosions, and entities that are partly burned, with their flames, smoke
+ * Draws explosions, lightning, and entities that are partly burned, with their flames, smoke
  * and light. EntityRenderer draws all other entities, including burned out ones.
  */
 export class EffectsRenderer {
@@ -42,6 +46,7 @@ export class EffectsRenderer {
   private readonly trees = new Map<number, BurningTree>()
   /** Explosions, and what is left in the air of fires that are over. */
   private loose: Effect[] = []
+  private bolts: Lightning[] = []
   private sheetsRequested = false
 
   constructor() {
@@ -52,12 +57,41 @@ export class EffectsRenderer {
   setMap(map: EffectsMap | undefined): void {
     for (const id of [...this.trees.keys()]) this.removeTree(id)
     this.loose = []
+    this.removeBolts(() => true)
     this.map = map
   }
 
   /** Shows an explosion whose blast reaches a radius in meters. */
   explode(x: number, z: number, radius: number): void {
-    if (!this.map) return
+    this.startBlast(EXPLOSION, x, z, radius)
+  }
+
+  /** Shows a bolt of lightning that causes such an explosion. */
+  strike(x: number, z: number, radius: number): void {
+    const blast = this.startBlast(LIGHTNING, x, z, radius)
+    if (!blast) return
+    const bolt = strike(blast, CLOUD_HEIGHT, 1, blast.options.scale)
+    this.bolts.push(bolt)
+    this.group.add(bolt.mesh)
+  }
+
+  /** The bolt that lights up the sky the most now, if there is any. */
+  get brightestBolt(): Lightning | undefined {
+    return this.bolts.reduce<Lightning | undefined>(
+      (best, bolt) => (best && best.skyBrightness >= bolt.skyBrightness ? best : bolt), undefined,
+    )
+  }
+
+  private removeBolts(which: (bolt: Lightning) => boolean): void {
+    for (const bolt of this.bolts.filter(which)) {
+      this.group.remove(bolt.mesh)
+      bolt.dispose()
+    }
+    this.bolts = this.bolts.filter((bolt) => !which(bolt))
+  }
+
+  private startBlast(type: EffectType, x: number, z: number, radius: number): Effect | undefined {
+    if (!this.map) return undefined
     const { heightmap } = this.map
     const height = (x: number, z: number) => Math.max(heightmap.heightAt(x, z), SEA_LEVEL)
     // Measured halfway out, to suit most of the ring.
@@ -69,16 +103,23 @@ export class EffectsRenderer {
     // The fireball grows less than the ring, or large ones would hide everything.
     const scale = Math.sqrt(size)
     const options = { scale, amount: 1, ringScale: size / scale, slope }
-    this.loose.push(new Effect(EXPLOSION, { x, y: height(x, z), z }, options))
+    const blast = new Effect(type, { x, y: height(x, z), z }, options)
+    this.loose.push(blast)
+    return blast
   }
 
-  /** Prepares the next frame. Takes the seconds of game time that passed. */
-  update(dt: number, camera: THREE.Camera, { direct, ambient }: Daylight): void {
+  /**
+   * Prepares the next frame. Takes the seconds of game time that passed, and the
+   * height of a pixel as a share of its distance.
+   */
+  update(dt: number, camera: THREE.Camera, { direct, ambient }: Daylight, pixelSize: number): void {
     if (!this.group.visible || !this.map) return
     if (!this.sheetsRequested) void this.loadSheets()
     this.updateTrees(this.map, dt)
     for (const effect of this.loose) effect.update(dt, WIND)
     this.loose = this.loose.filter((effect) => !effect.finished)
+    for (const bolt of this.bolts) bolt.update(dt, pixelSize)
+    this.removeBolts((bolt) => bolt.finished)
 
     const effects = [...this.loose]
     for (const { effect } of this.trees.values()) effects.push(effect)

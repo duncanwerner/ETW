@@ -3,9 +3,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { BurningTree } from '../effects/burning-tree.ts'
 import { EffectLights, lightOnSmoke } from '../effects/effect-lights.ts'
 import { Effect, type EffectType } from '../effects/effect.ts'
-import { createStrands, Lightning } from '../effects/lightning.ts'
+import { SKY_FLASH, strike, type Lightning } from '../effects/lightning.ts'
 import { ParticleRenderer } from '../effects/particle-renderer.ts'
 import { loadSheet, type Sheet } from '../effects/sheets.ts'
+import { CLOUD_HEIGHT } from '../render/clouds.ts'
 import { Daylight } from '../render/daylight.ts'
 import { loadEntityModel } from '../render/entity-models.ts'
 
@@ -45,11 +46,6 @@ export interface StageStats {
 const STATS_INTERVAL_MS = 500
 /** Time between repeats of an effect that ends. */
 const REPEAT_SECONDS = 3
-/** Where lightning comes from: the height of the clouds, and how far to the side, in meters. */
-const BOLT_HEIGHT = 180
-const BOLT_LEAN = [30, 60] as const
-/** How much brighter the sky gets when lightning strikes. */
-const SKY_FLASH = 2
 /** How much trees differ, as factors of the usual size and speed. */
 const TREE_SIZES = [0.7, 1.3] as const
 const TREE_PACES = [0.6, 1.5] as const
@@ -266,10 +262,7 @@ export class Stage {
 
   private strike(x: number, z: number): void {
     const { amount, scale } = this.settings
-    const angle = Math.random() * 2 * Math.PI
-    const lean = between(BOLT_LEAN)
-    const from = { x: x + Math.cos(angle) * lean, y: BOLT_HEIGHT, z: z + Math.sin(angle) * lean }
-    const bolt = new Lightning(createStrands(from, { x, y: 0, z }, amount), scale)
+    const bolt = strike({ x, y: 0, z }, CLOUD_HEIGHT, amount, scale)
     this.bolts.push(bolt)
     this.scene.add(bolt.mesh)
   }
