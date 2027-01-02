@@ -8,8 +8,10 @@ import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
 import { LightMap } from '../game/light-map.ts'
 import { LocalMaps, type LocalMap } from '../game/local-map.ts'
+import { Movement } from '../game/movement.ts'
 import { Sensing } from '../game/sensing.ts'
 import { SightGrid } from '../game/sight-grid.ts'
+import { seekGoal } from '../game/strategies.ts'
 import { beaconsKnownTo, type BeaconStore, type KnownBeacon } from '../world/beacons.ts'
 import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
@@ -34,7 +36,7 @@ import { SelectionRing } from './selection-ring.ts'
 import { Sea } from './sea.ts'
 import { SunShadow } from './sun-shadow.ts'
 import { Terrain } from './terrain.ts'
-import { UnitRenderer } from './unit-renderer.ts'
+import { UnitRenderer, type PoseOf } from './unit-renderer.ts'
 
 export interface GameViewEvents {
   onStats: (stats: RenderStats) => void
@@ -57,6 +59,8 @@ export interface LocalMapState {
   beacons: readonly KnownBeacon[]
   now: number
   yaw: number
+  /** What the unit is doing, in words. Only during a game. */
+  activity: string | undefined
 }
 
 export interface RenderStats {
@@ -104,6 +108,7 @@ export class GameView {
   private localMaps: LocalMaps | undefined
   private sight: SightGrid | undefined
   private sensing: Sensing | undefined
+  private movement: Movement | undefined
   private lights: LightMap | undefined
   private unitRenderer: UnitRenderer | undefined
   private fires: Fires | undefined
@@ -173,7 +178,7 @@ export class GameView {
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     this.ground = new GroundGrid(heightmap)
-    this.sight = new SightGrid(map)
+    this.sight = new SightGrid({ ...map, ground: this.ground })
     this.groundOverlay.setMap(this.ground, this.sight)
     // Everything so far is about to be drawn anyway.
     entities.takeChanges()
@@ -185,6 +190,7 @@ export class GameView {
     this.beacons = beacons
     this.localMaps = new LocalMaps(units)
     this.lights = new LightMap(this.sight)
+    this.movement = new Movement({ grid: this.sight, beacons, maps: this.localMaps }, seekGoal)
     this.sensing = new Sensing(this.sight, this.localMaps)
     this.craters = new Craters(heightmap)
     this.scorch = new ScorchMap(heightmap)
@@ -226,7 +232,13 @@ export class GameView {
     const unit = this.units?.get(id)
     const map = this.localMaps?.of(id)
     if (!unit || !map || !this.beacons) return undefined
-    return { unit, map, beacons: beaconsKnownTo(this.beacons, unit), now: this.clock.seconds, yaw: this.rtsCamera.state.yaw }
+    return {
+      unit, map,
+      beacons: beaconsKnownTo(this.beacons, unit),
+      now: this.clock.seconds,
+      yaw: this.rtsCamera.state.yaw,
+      activity: this.movement?.describe(id),
+    }
   }
 
   setOverlay(settings: OverlaySettings): void {
@@ -278,6 +290,7 @@ export class GameView {
     this.sight = undefined
     this.sensing = undefined
     this.lights = undefined
+    this.movement = undefined
     this.unitRenderer = undefined
     this.beacons = undefined
     this.beaconRenderer = undefined
@@ -305,6 +318,8 @@ export class GameView {
     this.editor.update(dt)
     const gameSeconds = this.clock.advance(dt)
     this.fires?.update(gameSeconds)
+    const held = this.editor.adjusting
+    this.movement?.update(gameSeconds, this.clock.seconds, held?.kind === 'unit' ? held.id : undefined)
     this.updateLight()
     for (const region of this.scorch?.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
@@ -418,8 +433,13 @@ export class GameView {
     this.groundOverlay.sensorView.update(shown, time, this.lights?.revision ?? 0)
     const reach = current && this.reachOf(current)
     if (!current || !reach || !this.heightmap) this.selectionRing.hide()
-    else this.selectionRing.show(this.heightmap, current, reach, this.rtsCamera.camera)
+    else {
+      const at = current.kind === 'unit' ? this.poseOf(current.id, current) : current
+      this.selectionRing.show(this.heightmap, at, reach, this.rtsCamera.camera)
+    }
   }
+
+  private poseOf: PoseOf = (id, unit) => this.movement?.poseOf(id, unit) ?? unit
 
   /** Radius of the ring around something selected, or undefined while its model is loading. */
   private reachOf(selected: Selected): number | undefined {
@@ -447,7 +467,7 @@ export class GameView {
       this.groundOverlay.updateBlocked(towers)
       this.sight?.update(towers)
     }
-    this.unitRenderer?.update()
+    this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing')
   }
 
   private reportStats(now: number): void {

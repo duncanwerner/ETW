@@ -1,6 +1,6 @@
 import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
-import { CELL_SIZE } from '../world/ground-grid.ts'
+import { CELL_SIZE, type GroundGrid } from '../world/ground-grid.ts'
 import { SEA_LEVEL, type Heightmap, type Region } from '../world/heightmap.ts'
 import type { PathMap } from '../world/paths.ts'
 import { unitType } from '../world/unit-types.ts'
@@ -12,6 +12,7 @@ import type { UnitStore } from '../world/units.ts'
  */
 export class SightGrid {
   readonly heightmap: Heightmap
+  readonly ground: GroundGrid
   readonly entities: EntityStore
   readonly units: UnitStore
   readonly paths: PathMap
@@ -34,13 +35,15 @@ export class SightGrid {
   /** Increases with every update. */
   revision = 0
 
-  constructor({ heightmap, entities, units, paths }: {
+  constructor({ heightmap, ground, entities, units, paths }: {
     heightmap: Heightmap
+    ground: GroundGrid
     entities: EntityStore
     units: UnitStore
     paths: PathMap
   }) {
     this.heightmap = heightmap
+    this.ground = ground
     this.entities = entities
     this.units = units
     this.paths = paths
@@ -64,7 +67,20 @@ export class SightGrid {
     return row * this.cellsX + column
   }
 
-  /** Measures again after the ground, entities, towers or paths in some cells changed. */
+  /** The shape of the ground in each cell, as the ground grid stores it. */
+  get slopes(): Uint8Array {
+    return this.ground.slopes
+  }
+
+  get lowest(): Uint16Array {
+    return this.ground.lowest
+  }
+
+  get highest(): Uint16Array {
+    return this.ground.highest
+  }
+
+  /** Measures again after the ground (which has to be up to date), entities, towers or paths in some cells changed. */
   update({ x0, z0, x1, z1 }: Region): void {
     this.revision++
     const { heightmap, entities, units } = this

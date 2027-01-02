@@ -45,6 +45,8 @@ export class Selection {
   private readonly events = new AbortController()
   private map: SelectableMap | undefined
   private selected: Selected | undefined
+  /** What was selected in another map, until something else is. It may have moved in this one. */
+  private earlier: { map: SelectableMap; which: SelectedId } | undefined
   /** The revision of the map's things that the selected one was read at. */
   private revision = 0
   private pressed:
@@ -75,14 +77,22 @@ export class Selection {
 
   /** Selects the same one in another copy of the map, if it is there. */
   setMap(map: SelectableMap): void {
-    const { selected } = this
+    const { selected, earlier } = this
+    const left = this.map
     this.map = map
     this.pressed = undefined
     const id = selected && findMatch(map, selected)
-    this.select(selected && id !== undefined ? { kind: selected.kind, id } : undefined)
+    const match = selected && id !== undefined ? { kind: selected.kind, id } : undefined
+    this.show(earlier?.map === map ? earlier.which : match)
+    this.earlier = left && selected && match ? { map: left, which: { kind: selected.kind, id: selected.id } } : undefined
   }
 
   select(which: SelectedId | undefined): void {
+    this.earlier = undefined
+    this.show(which)
+  }
+
+  private show(which: SelectedId | undefined): void {
     const selected = which && this.read(which)
     if (!selected && !this.selected) return
     this.selected = selected
@@ -92,7 +102,7 @@ export class Selection {
 
   /** Call every frame, to notice changes to what is selected. */
   update(): void {
-    if (this.selected && this.mapRevision !== this.revision) this.select(this.selected)
+    if (this.selected && this.mapRevision !== this.revision) this.show(this.selected)
   }
 
   private get mapRevision(): number {

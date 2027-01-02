@@ -3,12 +3,17 @@ import { test } from 'node:test'
 import { confidence, CONTACT_LASTS, LocalMap, LocalMaps, MAP_REACH } from '../src/game/local-map.ts'
 import { UnitStore } from '../src/world/units.ts'
 
+/** Records a level cell. */
+function see(map: LocalMap, x: number, z: number, isObstacle: boolean, seenAt: number): void {
+  map.seeGround(x, z, { obstacles: [isObstacle ? 1 : 0], slopes: [0], lowest: [0], highest: [0] }, 0, seenAt)
+}
+
 test('a map starts empty, and only reaches so far', () => {
   const map = new LocalMap(300, 300)
   assert.equal(map.groundAt(300, 300), undefined)
-  map.seeGround(300, 300, true, 5)
-  map.seeGround(300 + MAP_REACH - 1, 300, false, 5)
-  map.seeGround(300 + MAP_REACH + 1, 300, true, 5)
+  see(map, 300, 300, true, 5)
+  see(map, 300 + MAP_REACH - 1, 300, false, 5)
+  see(map, 300 + MAP_REACH + 1, 300, true, 5)
   assert.deepEqual(map.groundAt(301, 301), { isObstacle: true, seenAt: 5 })
   assert.equal(map.groundAt(300, 303), undefined)
   assert.equal(map.groundAt(300 + MAP_REACH - 1, 300)?.isObstacle, false)
@@ -19,7 +24,7 @@ test('moving keeps the ground still in reach and forgets the rest', () => {
   // Starts at the corner of the world, where half of the map is outside.
   const map = new LocalMap(1, 1)
   const wasSeen: [number, number][] = [[1, 1], [41, 91], [91, 41]]
-  for (const [x, z] of wasSeen) map.seeGround(x, z, true, 1)
+  for (const [x, z] of wasSeen) see(map, x, z, true, 1)
   map.moveTo(61, 1)
   map.moveTo(121, 1)
   const known = ([x, z]: [number, number]) => map.groundAt(x, z) !== undefined
@@ -37,8 +42,8 @@ test('moving keeps the ground still in reach and forgets the rest', () => {
 
 test('older reports never replace newer ones', () => {
   const map = new LocalMap(100, 100)
-  map.seeGround(100, 100, true, 10)
-  map.seeGround(100, 100, false, 4)
+  see(map, 100, 100, true, 10)
+  see(map, 100, 100, false, 4)
   assert.deepEqual(map.groundAt(100, 100), { isObstacle: true, seenAt: 10 })
   map.seeUnit(7, { position: { x: 110, z: 100 } }, 10)
   map.seeUnit(7, { position: { x: 90, z: 100 }, team: 'red' }, 4)
@@ -77,7 +82,7 @@ test('each unit has its own map, which goes when it does', () => {
   const add = (x: number) => units.add({ type: 'tank', team: 'red', x, z: 100 })
   const [first, second] = [add(100), add(120)]
   const maps = new LocalMaps(units)
-  maps.of(first)!.seeGround(110, 100, true, 0)
+  see(maps.of(first)!, 110, 100, true, 0)
   assert.equal(maps.of(second)!.groundAt(110, 100), undefined)
   assert.equal(maps.of(first)!.groundAt(110, 100)?.isObstacle, true)
   // It follows the unit, here by way of the editor.
@@ -93,10 +98,10 @@ test('each unit has its own map, which goes when it does', () => {
 
 test('paths are known apart from the rest of the ground', () => {
   const map = new LocalMap(100, 100)
-  map.seeGround(110, 100, false, 1)
+  see(map, 110, 100, false, 1)
   assert.equal(map.pathAt(110, 100), undefined)
   map.seePath(110, 100, true, 2)
-  map.seeGround(110, 100, false, 9)
+  see(map, 110, 100, false, 9)
   assert.deepEqual(map.pathAt(110, 100), { value: true, seenAt: 2 })
   map.seePath(110, 100, false, 1)
   assert.equal(map.pathAt(110, 100)?.value, true, 'older news')
@@ -107,17 +112,17 @@ test('paths are known apart from the rest of the ground', () => {
 
 test('a rougher look does not replace a finer one that it agrees with, for a while', () => {
   const map = new LocalMap(100, 100)
-  const see = (low: number, high: number, at: number) =>
+  const judge = (low: number, high: number, at: number) =>
     map.seeUnit(7, { position: { x: 110, z: 100 }, integrity: { low, high } }, at)
   const known = () => map.contacts.get(7)?.integrity?.value
-  see(0.6, 0.7, 0)
-  see(0.5, 0.75, 1)
+  judge(0.6, 0.7, 0)
+  judge(0.5, 0.75, 1)
   assert.deepEqual(known(), { low: 0.6, high: 0.7 })
-  see(0.25, 0.5, 2)
+  judge(0.25, 0.5, 2)
   assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'it disagrees')
-  see(0.3, 0.4, 3)
-  see(0.25, 0.5, 20)
+  judge(0.3, 0.4, 3)
+  judge(0.25, 0.5, 20)
   assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'the finer one is old')
-  see(0.3, 0.4, 5)
+  judge(0.3, 0.4, 5)
   assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'late news')
 })

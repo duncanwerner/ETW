@@ -1,5 +1,7 @@
-import { CELL_SIZE } from '../world/ground-grid.ts'
+import { CELL_SIZE, SLOPE_STEP, type GroundShape } from '../world/ground-grid.ts'
+import { HEIGHT_STEP, MIN_HEIGHT } from '../world/heightmap.ts'
 import type { IntegrityRange } from '../world/sensors.ts'
+import { groundProblem, type GroundProblem, type UnitType } from '../world/unit-types.ts'
 import type { UnitStore } from '../world/units.ts'
 
 /** How far a unit's map reaches in each direction, in meters. */
@@ -31,6 +33,15 @@ export interface Contact {
   type?: Fact<string>
   team?: Fact<string>
   integrity?: Fact<IntegrityRange>
+}
+
+/** What there is to see in each cell of the ground grid, as that stores it. */
+export interface GroundFacts {
+  /** 1 if something stops units, otherwise 0. */
+  obstacles: ArrayLike<number>
+  slopes: ArrayLike<number>
+  lowest: ArrayLike<number>
+  highest: ArrayLike<number>
 }
 
 /** What a sensor finds out about a unit at one moment. It may not tell everything. */
@@ -70,6 +81,14 @@ export class LocalMap {
    */
   private readonly seenAt = new Float64Array(MAP_SIDE * MAP_SIDE).fill(-Infinity)
   private readonly obstacles = new Uint8Array(MAP_SIDE * MAP_SIDE)
+  private readonly slopes = new Uint8Array(MAP_SIDE * MAP_SIDE)
+  private readonly lowest = new Uint16Array(MAP_SIDE * MAP_SIDE)
+  private readonly highest = new Uint16Array(MAP_SIDE * MAP_SIDE)
+  private readonly shape: GroundShape = {
+    slope: (place) => this.slopes[place] * SLOPE_STEP,
+    lowestHeight: (place) => this.lowest[place] * HEIGHT_STEP + MIN_HEIGHT,
+    highestHeight: (place) => this.highest[place] * HEIGHT_STEP + MIN_HEIGHT,
+  }
   /** The same for paths. Apart, because not every sensor that sees a cell can tell. */
   private readonly pathSeenAt = new Float64Array(MAP_SIDE * MAP_SIDE).fill(-Infinity)
   private readonly paths = new Uint8Array(MAP_SIDE * MAP_SIDE)
@@ -103,12 +122,15 @@ export class LocalMap {
     this.originZ = originZ
   }
 
-  /** Records whether there is an obstacle in the cell at a position in meters. */
-  seeGround(x: number, z: number, isObstacle: boolean, seenAt: number): void {
+  /** Records the cell at a position in meters, by copying one from the facts. */
+  seeGround(x: number, z: number, facts: GroundFacts, cell: number, seenAt: number): void {
     const place = this.find(x, z)
     if (place === undefined || seenAt < this.seenAt[place]) return
     this.seenAt[place] = seenAt
-    this.obstacles[place] = isObstacle ? 1 : 0
+    this.obstacles[place] = facts.obstacles[cell]
+    this.slopes[place] = facts.slopes[cell]
+    this.lowest[place] = facts.lowest[cell]
+    this.highest[place] = facts.highest[cell]
   }
 
   /** What is known of the cell at a position in meters, or undefined if nothing is. */
@@ -116,6 +138,13 @@ export class LocalMap {
     const place = this.find(x, z)
     if (place === undefined || this.seenAt[place] === -Infinity) return undefined
     return { isObstacle: this.obstacles[place] === 1, seenAt: this.seenAt[place] }
+  }
+
+  /** Why units of a type can't cross the ground at a position in meters, as far as is known. */
+  problemAt(x: number, z: number, type: UnitType): GroundProblem | undefined {
+    const place = this.find(x, z)
+    if (place === undefined || this.seenAt[place] === -Infinity) return undefined
+    return groundProblem(type, this.shape, place)
   }
 
   /** Records whether the cell at a position in meters is on a path. */

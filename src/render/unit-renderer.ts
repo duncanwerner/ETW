@@ -10,6 +10,9 @@ import { unitModel } from './unit-models.ts'
 
 const LEVEL = { slopeX: 0, slopeZ: 0 }
 
+type Pose = Pick<Unit, 'x' | 'z' | 'heading'>
+export type PoseOf = (id: number, unit: Readonly<Unit>) => Pose
+
 interface Batch {
   mesh: THREE.InstancedMesh
   /** The id of each instance. */
@@ -40,9 +43,12 @@ export class UnitRenderer {
     this.drawn = undefined
   }
 
-  /** Prepares the next frame. */
-  update(): void {
-    if (this.drawn === this.units.revision) return
+  /**
+   * Prepares the next frame. Takes where to draw each unit, which can be slightly
+   * behind where it is. Pass isMoving if that changes without the units changing.
+   */
+  update(poseOf: PoseOf, isMoving: boolean): void {
+    if (this.drawn === this.units.revision && !isMoving) return
     this.drawn = this.units.revision
     const byType = new Map<string, [number, Readonly<Unit>][]>()
     for (const type of this.batches.keys()) byType.set(type, [])
@@ -57,20 +63,20 @@ export class UnitRenderer {
       const { mesh } = batch
       batch.ids = entries.map(([id]) => id)
       mesh.count = entries.length
-      entries.forEach(([, unit], i) => {
-        mesh.setMatrixAt(i, this.place(unit, matrix))
+      entries.forEach(([id, unit], i) => {
+        mesh.setMatrixAt(i, this.place(unit.type, poseOf(id, unit), matrix))
         mesh.setColorAt(i, teamColor(unit.team))
       })
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.boundingSphere = null // Measured again when it is next needed.
     }
-    this.updateLamps()
+    this.updateLamps(poseOf)
   }
 
-  private updateLamps(): void {
-    const lit = Array.from(this.units.entries(), ([, unit]) => unit)
-      .filter((unit) => unit.lamp && unitType(unit.type).lamp)
+  private updateLamps(poseOf: PoseOf): void {
+    const lit = Array.from(this.units.entries())
+      .filter(([, unit]) => unit.lamp && unitType(unit.type).lamp)
     if (lit.length > (this.lamps?.instanceMatrix.count ?? 0)) {
       if (this.lamps) this.group.remove(this.lamps)
       this.lamps?.dispose()
@@ -82,12 +88,12 @@ export class UnitRenderer {
     this.lamps.count = lit.length
     this.lamps.visible = lit.length > 0 // Drawing none would still take a draw call.
     const matrix = new THREE.Matrix4()
-    lit.forEach((unit, i) => {
+    lit.forEach(([id, unit], i) => {
       const type = unitType(unit.type)
       // At the front, a bit below the highest point.
       const ahead = type.footprint * 0.9
       const offset = new THREE.Vector3(0, type.height * 0.7, -ahead)
-      this.lamps!.setMatrixAt(i, this.place(unit, matrix).multiply(new THREE.Matrix4().setPosition(offset)))
+      this.lamps!.setMatrixAt(i, this.place(unit.type, poseOf(id, unit), matrix).multiply(new THREE.Matrix4().setPosition(offset)))
     })
     this.lamps.instanceMatrix.needsUpdate = true
   }
@@ -115,7 +121,7 @@ export class UnitRenderer {
     this.lampMaterial.dispose()
   }
 
-  private place({ type: name, x, z, heading }: Readonly<Unit>, matrix: THREE.Matrix4): THREE.Matrix4 {
+  private place(name: string, { x, z, heading }: Pose, matrix: THREE.Matrix4): THREE.Matrix4 {
     const type = unitType(name)
     const isLying = type.tilts && mediumAt(type, this.heightmap, x, z) === 'land'
     const resting = isLying ? restOnGround(this.heightmap, x, z, type.footprint) : undefined

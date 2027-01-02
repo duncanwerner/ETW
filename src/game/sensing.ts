@@ -96,7 +96,7 @@ export class Sensing {
       const row = (cell - column) / grid.cellsX
       const x = (column + 0.5) * CELL_SIZE
       const z = (row + 0.5) * CELL_SIZE
-      map.seeGround(x, z, grid.obstacles[cell] === 1, now)
+      map.seeGround(x, z, grid, cell, now)
       if (seesPaths) map.seePath(x, z, grid.paved[cell] === 1, now)
     })
     this.turns.set(id, { last: now, before: last })

@@ -142,12 +142,13 @@ function isHeader(value: unknown): value is Header {
 
 function isUnit(value: unknown): value is Unit {
   if (typeof value !== 'object' || value === null) return false
-  const { type, team, x, z, heading, integrity, status, lamp } = value as Record<string, unknown>
+  const { type, team, x, z, heading, integrity, status, lamp, speed } = value as Record<string, unknown>
   return (
     typeof type === 'string' && typeof team === 'string' &&
     [x, z, heading, integrity, status].every(Number.isFinite) &&
     // Missing in older files.
-    (lamp === undefined || typeof lamp === 'boolean')
+    (lamp === undefined || typeof lamp === 'boolean') &&
+    (speed === undefined || Number.isFinite(speed))
   )
 }
 

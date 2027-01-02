@@ -5,6 +5,7 @@ import { LocalMaps } from '../src/game/local-map.ts'
 import { LOOK_INTERVAL, Sensing } from '../src/game/sensing.ts'
 import { hasLineOfSight, observerFor, sensorCoverage, sightBetween, sweep, type Observer } from '../src/game/sight.ts'
 import { SightGrid } from '../src/game/sight-grid.ts'
+import { GroundGrid } from '../src/world/ground-grid.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { emptyMap } from '../src/world/maps.ts'
 import { beamOf, covers, estimateIntegrity, type Beam, type Sensor, type SensorKind } from '../src/world/sensors.ts'
@@ -19,7 +20,7 @@ function setup(height: (x: number, z: number) => number = () => 10) {
   const heightmap = new Heightmap(4, 4, () => true)
   heightmap.fill(height)
   const map = emptyMap(heightmap)
-  const grid = new SightGrid(map)
+  const grid = new SightGrid({ ...map, ground: new GroundGrid(heightmap) })
   const add = (type: string, x: number, z: number, heading = NORTH, team = 'red') => {
     const id = map.units.add({ type, team, x, z, heading })
     grid.update(ALL)

@@ -12,6 +12,7 @@ import type { LocalMapState } from '../render/game-view.ts'
 import { teamColor } from '../render/team-colors.ts'
 import { beaconType } from '../world/beacons.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
+import { unitType } from '../world/unit-types.ts'
 import { toDegrees } from './ValueSlider.tsx'
 
 /** Pixels along each side of the drawing, which is scaled to fit the panel. */
@@ -23,6 +24,9 @@ const UNKNOWN = '#0d1319'
 const CLEAR_GROUND = [92, 128, 102] as const
 const PATH = [206, 196, 164] as const
 const OBSTACLE = [214, 142, 54] as const
+const TOO_DEEP = [38, 84, 128] as const
+/** Too steep, or too shallow for a boat. */
+const IMPASSABLE = [122, 58, 50] as const
 const UNKNOWN_TEAM = '#e6e9ed'
 /** Most beacons to list. All are on the map. */
 const MAX_LISTED = 6
@@ -39,6 +43,7 @@ export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
   let canvas!: HTMLCanvasElement
   const [beacons, setBeacons] = createSignal<BeaconRow[]>([])
   let shownBeacons = ''
+  const [activity, setActivity] = createSignal<string>()
   const [summary, setSummary] = createSignal('')
   onSettled(() => {
     let drawnAt = -Infinity
@@ -53,6 +58,7 @@ export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
       drawnAt = now
       drawnYaw = state.yaw
       setSummary(draw(canvas, state))
+      setActivity(state.activity)
       const rows = describeBeacons(state)
       // Most of the time nothing changes, and the list can stay as it is.
       if (JSON.stringify(rows) === shownBeacons) return
@@ -72,6 +78,9 @@ export function LocalMapView(props: { read: () => LocalMapState | undefined }) {
         aria-label="What the unit knows of its surroundings"
       />
       <figcaption>{summary()}</figcaption>
+      <Show when={activity()}>
+        <p class="activity">{activity()}</p>
+      </Show>
       <dl class="stats beacons">
         {beacons().slice(0, MAX_LISTED).map(({ symbol, type, turn, degrees, meters }) => (
           <>
@@ -116,6 +125,7 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: Local
   const context = canvas.getContext('2d')
   if (!context) return ''
   const { corner } = map
+  const type = unitType(unit.type)
   const toPixels = ({ x, z }: { x: number; z: number }) =>
     [(x - corner.x) * PIXELS_PER_METER, (z - corner.z) * PIXELS_PER_METER] as const
 
@@ -141,7 +151,10 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: Local
       let color: readonly number[] = ground.isObstacle ? OBSTACLE : CLEAR_GROUND
       const path = map.pathAt(x, z)
       const sureOfPath = path?.value ? confidence(path.seenAt, now, GROUND_LASTS) : 0
-      if (!ground.isObstacle && sureOfPath > 0) {
+      // Ground that is passable for others may not be for this type.
+      const problem = ground.isObstacle ? undefined : map.problemAt(x, z, type)
+      if (problem) color = problem === 'too deep' ? TOO_DEEP : IMPASSABLE
+      else if (!ground.isObstacle && sureOfPath > 0) {
         color = PATH
         sure = sureOfPath
       }

@@ -6,12 +6,19 @@ export const CELL_SIZE = 2
 /** Stored slopes are in steps of this many degrees. */
 export const SLOPE_STEP = 0.5
 
+/** What decides whether ground can be crossed, in degrees and meters. */
+export interface GroundShape {
+  slope(cell: number): number
+  lowestHeight(cell: number): number
+  highestHeight(cell: number): number
+}
+
 /**
  * Facts about the ground in each grid cell, derived from the heightmap. It
  * holds measurements only: whether something can move or be built on a cell is
  * up to whoever asks. Call update() after the heights change.
  */
-export class GroundGrid {
+export class GroundGrid implements GroundShape {
   readonly cellsX: number
   readonly cellsZ: number
   /** Steepest slope in each cell, row by row along z, in units of SLOPE_STEP. */

@@ -227,6 +227,10 @@ body {
   max-height: calc(100vh - 148px);
 }
 
+.activity {
+  margin: 4px 0 0;
+}
+
 .beacons {
   gap: 0 8px;
   margin-top: 4px;

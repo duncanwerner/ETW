@@ -132,6 +132,11 @@ export class TerrainEditor {
     return this.stroke !== undefined || this.ramp !== undefined || this.adjuster?.isActive === true
   }
 
+  /** What is being moved or adjusted. */
+  get adjusting(): SelectedId | undefined {
+    return this.adjuster?.adjusting
+  }
+
   get canUndo(): boolean {
     return !this.isEditing && this.history.canUndo
   }

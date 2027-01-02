@@ -13,6 +13,8 @@ export interface Unit {
   z: number
   /** Where it faces, in radians clockwise from north. */
   heading: number
+  /** In meters per second, toward its heading. */
+  speed: number
   /** Its condition, from 1 when intact to 0 when destroyed. */
   integrity: number
   /** What is happening to it: any of the STATUS flags of entities, added together. */
@@ -81,7 +83,7 @@ export class UnitStore {
   /** Adds a unit and returns its id. Doesn't check that it fits: see placementProblem(). */
   add(unit: NewUnit): number {
     const id = this.nextId++
-    this.insert(id, { heading: 0, integrity: 1, status: 0, lamp: false, ...unit })
+    this.insert(id, { heading: 0, speed: 0, integrity: 1, status: 0, lamp: false, ...unit })
     return id
   }
 
@@ -106,6 +108,19 @@ export class UnitStore {
     const unit = this.units.get(id)
     if (!unit || unit[field] === value) return
     unit[field] = value
+    this.revision++
+  }
+
+  /** Changes where a unit is and how it moves. Not for towers, which occupy cells. */
+  move(id: number, to: Pick<Unit, 'x' | 'z' | 'heading' | 'speed'>): void {
+    const unit = this.units.get(id)
+    if (!unit || !isMobile(unitType(unit.type))) return
+    const { x, z, heading, speed } = to
+    if (unit.x === x && unit.z === z && unit.heading === heading && unit.speed === speed) return
+    unit.x = x
+    unit.z = z
+    unit.heading = heading
+    unit.speed = speed
     this.revision++
   }
 

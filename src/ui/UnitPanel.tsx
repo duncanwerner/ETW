@@ -53,6 +53,8 @@ export function UnitPanel(props: {
         <dd>{props.unit.x.toFixed(1)} m</dd>
         <dt>Z (south)</dt>
         <dd>{props.unit.z.toFixed(1)} m</dd>
+        <dt>Speed</dt>
+        <dd>{props.unit.speed.toFixed(1)} m/s</dd>
         <dt>Status</dt>
         <dd>{describeStatus(props.unit.status)}</dd>
       </dl>

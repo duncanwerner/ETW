@@ -163,6 +163,10 @@ Conventions and decisions:
   `src/world/beacons.ts`, and aren't things: nothing senses, blocks or damages them. Units always know
   those of their own team, as a heading and distance, and never those of others. Those on the map are
   saved with it, and games can add more.
+- What units want is decided by a strategy, in `src/game/strategies.ts`, from nothing but what they
+  know. Strategies are interchangeable. How units then move is in `src/game/movement.ts`, in steps of
+  the same length whatever the frame rate. They drive on the ground as it really is, so they can run
+  into what they didn't know of, which stops them and goes on their map.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

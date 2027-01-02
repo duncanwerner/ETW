@@ -48,6 +48,11 @@ export class Adjuster {
     return this.edit !== undefined
   }
 
+  /** What is being changed. */
+  get adjusting(): SelectedId | undefined {
+    return this.edit?.which
+  }
+
   /** Moves something as near to a position as it can stand, or returns why it can't. */
   move(which: SelectedId, to: { x: number; z: number }): PlacementProblem | undefined {
     if (which.kind !== 'unit') return this.change(which, { x: to.x, z: to.z })

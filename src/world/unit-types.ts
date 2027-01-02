@@ -1,4 +1,4 @@
-import type { GroundGrid } from './ground-grid.ts'
+import type { GroundShape } from './ground-grid.ts'
 import { SEA_LEVEL, type Heightmap } from './heightmap.ts'
 import type { Lamp, Sensor } from './sensors.ts'
 
@@ -16,6 +16,14 @@ export interface UnitType {
   operatesOn: Record<Medium, boolean>
   /** In meters per second. 0 where it doesn't operate, and everywhere for towers. */
   maxSpeed: Record<Medium, number>
+  /** Slowest that it can go, in meters per second. Above 0 for what would fall from the sky. */
+  minSpeed: number
+  /** In meters per second, each second. */
+  acceleration: number
+  /** In degrees per second. */
+  turnRate: number
+  /** Whether it can turn on the spot. */
+  pivots: boolean
   /** Steepest ground it can be on, in degrees. Doesn't matter while it floats or flies. */
   maxSlope: number
   /** Deepest water it can be in on land, in meters. */
@@ -47,6 +55,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'tower',
     operatesOn: { ...NOWHERE, land: true },
     maxSpeed: STILL,
+    minSpeed: 0, acceleration: 0, turnRate: 0, pivots: false,
     maxSlope: 20, maxDepth: 0, minDepth: 0, altitude: 0,
     strength: 0.8, combustible: false, footprint: 2, tilts: false,
     height: 7.2, eyeHeight: 7,
@@ -62,6 +71,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'infantry',
     operatesOn: { ...NOWHERE, land: true },
     maxSpeed: { ...STILL, land: 2 },
+    minSpeed: 0, acceleration: 4, turnRate: 360, pivots: true,
     maxSlope: 40, maxDepth: 1, minDepth: 0, altitude: 0,
     strength: 0.1, combustible: true, footprint: 0.5, tilts: false,
     height: 1.9, eyeHeight: 1.7,
@@ -77,6 +87,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'tank',
     operatesOn: { ...NOWHERE, land: true },
     maxSpeed: { ...STILL, land: 6 },
+    minSpeed: 0, acceleration: 3, turnRate: 45, pivots: true,
     maxSlope: 30, maxDepth: 1.5, minDepth: 0, altitude: 0,
     strength: 0.7, combustible: false, footprint: 2.5, tilts: true,
     height: 2.4, eyeHeight: 2.4,
@@ -93,6 +104,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'hovercraft',
     operatesOn: { ...NOWHERE, land: true, water: true },
     maxSpeed: { ...STILL, land: 7, water: 10 },
+    minSpeed: 0, acceleration: 3, turnRate: 60, pivots: true,
     maxSlope: 15, maxDepth: 0, minDepth: 0, altitude: 0,
     strength: 0.4, combustible: true, footprint: 2.5, tilts: true,
     height: 2.7, eyeHeight: 2.2,
@@ -105,6 +117,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'boat',
     operatesOn: { ...NOWHERE, water: true },
     maxSpeed: { ...STILL, water: 8 },
+    minSpeed: 0, acceleration: 1.5, turnRate: 25, pivots: false,
     maxSlope: 0, maxDepth: 0, minDepth: 2, altitude: 0,
     strength: 0.5, combustible: true, footprint: 4, tilts: false,
     height: 2.4, eyeHeight: 2.4,
@@ -120,6 +133,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     name: 'aircraft',
     operatesOn: { ...NOWHERE, air: true },
     maxSpeed: { ...STILL, air: 25 },
+    minSpeed: 12, acceleration: 6, turnRate: 50, pivots: false,
     maxSlope: 0, maxDepth: 0, minDepth: 0, altitude: 25,
     strength: 0.3, combustible: true, footprint: 3, tilts: false,
     height: 1.5, eyeHeight: 0,
@@ -134,6 +148,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
 const UNKNOWN_TYPE: Omit<UnitType, 'name'> = {
   operatesOn: { ...NOWHERE, land: true },
   maxSpeed: STILL,
+  minSpeed: 0, acceleration: 0, turnRate: 0, pivots: false,
   maxSlope: 90, maxDepth: Infinity, minDepth: 0, altitude: 0,
   strength: 0, combustible: false, footprint: 2, tilts: false,
   height: 3, eyeHeight: 3, sensors: [],
@@ -151,7 +166,7 @@ export function isMobile({ maxSpeed }: UnitType): boolean {
 export type GroundProblem = 'too steep' | 'too deep' | 'too shallow'
 
 /** Why units of a type can't be in a cell because of its ground, or undefined if they can. */
-export function groundProblem(type: UnitType, ground: GroundGrid, cell: number): GroundProblem | undefined {
+export function groundProblem(type: UnitType, ground: GroundShape, cell: number): GroundProblem | undefined {
   const { operatesOn, maxSlope, maxDepth, minDepth } = type
   if (operatesOn.air) return undefined
   const deepest = SEA_LEVEL - ground.lowestHeight(cell)
