@@ -117,6 +117,8 @@ export class GameView {
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
+  /** Height of a pixel as a share of its distance. */
+  private pixelSize = 0
   private readonly daylight = new Daylight()
   private readonly sunShadow = new SunShadow(this.daylight.direct)
   private heightmap: Heightmap | undefined
@@ -162,6 +164,7 @@ export class GameView {
       if (!clientWidth || !clientHeight) return
       this.renderer.setSize(clientWidth, clientHeight, false)
       this.rtsCamera.setAspect(clientWidth / clientHeight)
+      this.pixelSize = (2 * Math.tan(THREE.MathUtils.degToRad(this.rtsCamera.camera.fov / 2))) / clientHeight
     })
     this.resizeObserver.observe(canvas)
     this.renderer.setAnimationLoop(this.frame)
@@ -216,7 +219,7 @@ export class GameView {
     )
     this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
     this.terrain.showContours = this.showContours
-    this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group, this.unitRenderer.group)
+    this.scene.add(this.terrain.group, this.sea.mesh, this.entityRenderer.group, this.unitRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
     this.editor.setMap({ ...map, ground })
     this.selection.setMap(map)
@@ -277,11 +280,10 @@ export class GameView {
   }
 
   private removeMap(): void {
-    for (const part of [this.terrain, this.sea]) {
-      if (!part) continue
-      this.scene.remove(part.mesh)
-      part.dispose()
-    }
+    if (this.terrain) this.scene.remove(this.terrain.group)
+    this.terrain?.dispose()
+    if (this.sea) this.scene.remove(this.sea.mesh)
+    this.sea?.dispose()
     for (const renderer of [this.entityRenderer, this.unitRenderer, this.beaconRenderer, this.zonePosts]) {
       if (!renderer) continue
       this.scene.remove(renderer.group)
@@ -337,7 +339,7 @@ export class GameView {
     if (this.zonePosts) this.zonePosts.group.visible = areZonesShown
     this.zonePosts?.update({ corners: this.editor.zoneCorners, team: this.editor.zone?.team ?? '' })
     this.updateSelection()
-    this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
+    this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera, this.pixelSize)
     this.sea?.update(dt)
     this.beaconRenderer?.update(dt, this.rtsCamera.camera)
     this.renderer.render(this.scene, this.rtsCamera.camera)
@@ -388,6 +390,7 @@ export class GameView {
   /** Brings everything up to date with height samples that changed. */
   private updateGround = (region: Region): void => {
     if (this.heightTexture) updateGridTexture(this.heightTexture, region)
+    this.terrain?.levels.updateGround(region)
     const cells = this.simulation?.updateGround(region)
     if (cells) this.groundOverlay.updateGround(cells)
     // Samples are 1m apart, so the region is also an area in meters.

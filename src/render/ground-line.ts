@@ -7,6 +7,8 @@ const MAX_PLACES = 1200
 const SPACING = 1.5
 /** Height above the ground in meters, to stay clear of it. */
 const LIFT = 0.3
+/** More for each meter to the camera, as ground that is far away is drawn less exactly. */
+export const RELATIVE_LIFT = 0.002
 /** Width in meters, and as a share of the distance to the camera where that is more. */
 const MIN_WIDTH = 0.3
 const RELATIVE_WIDTH = 0.004
@@ -41,9 +43,10 @@ export class GroundLine {
       const y = Math.max(heightmap.heightAt(x, z), 0) + LIFT
       const { position } = camera
       const distance = Math.hypot(position.x - x, position.y - y, position.z - z)
+      const lifted = y + distance * RELATIVE_LIFT
       const half = Math.max(MIN_WIDTH, distance * RELATIVE_WIDTH) / 2
-      this.positions.setXYZ(count * 2, x - sideX * half, y, z - sideZ * half)
-      this.positions.setXYZ(count * 2 + 1, x + sideX * half, y, z + sideZ * half)
+      this.positions.setXYZ(count * 2, x - sideX * half, lifted, z - sideZ * half)
+      this.positions.setXYZ(count * 2 + 1, x + sideX * half, lifted, z + sideZ * half)
       count++
     }
     const lengthTo = (i: number) => Math.hypot(corners[i].x - corners[i - 1].x, corners[i].z - corners[i - 1].z)

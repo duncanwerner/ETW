@@ -150,6 +150,9 @@ Conventions and decisions:
 - One unit is one meter. x points east, z points south and y points up, with the sea at 0.
 - Heights are samples 1m apart, stored as 16-bit steps of 1/64m. Terrain comes in chunks of 64m,
   so map sides are multiples of that.
+- Each chunk is drawn with corners 1, 2 or 4m apart, as coarse as it can be while staying within about a pixel
+  of the real ground. `src/render/terrain-levels.ts` chooses, and shadows use the same. Only drawing is
+  affected: everything else reads heights from the heightmap.
 - The ground grid has 2m cells. It stores facts, such as slope and height, and not whether a cell
   is passable. That depends on who is asking, so units compare the facts with their own limits.
 - Trees and rocks are entities, separate from the grid. Each has a type name, such as `common tree`, which

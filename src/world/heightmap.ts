@@ -154,6 +154,33 @@ export class Heightmap {
     this.revision++
   }
 
+  /**
+   * The most that a chunk is off in meters, if only every so many samples are
+   * drawn. Triangles are split as in heightAt().
+   */
+  coarseError(cx: number, cz: number, spacing: number): number {
+    const { raw, stride } = this
+    let most = 0
+    for (let z = 0; z < CHUNK_SIZE; z += spacing) {
+      for (let x = 0; x < CHUNK_SIZE; x += spacing) {
+        const i = (cz * CHUNK_SIZE + z) * stride + cx * CHUNK_SIZE + x
+        const h00 = raw[i]
+        const h10 = raw[i + spacing]
+        const h01 = raw[i + spacing * stride]
+        const h11 = raw[i + spacing * stride + spacing]
+        for (let dz = 0; dz <= spacing; dz++) {
+          for (let dx = 0; dx <= spacing; dx++) {
+            const drawn = dx + dz <= spacing
+              ? h00 + (dx * (h10 - h00) + dz * (h01 - h00)) / spacing
+              : h11 + ((spacing - dx) * (h01 - h11) + (spacing - dz) * (h10 - h11)) / spacing
+            most = Math.max(most, Math.abs(drawn - raw[i + dz * stride + dx]))
+          }
+        }
+      }
+    }
+    return most * HEIGHT_STEP
+  }
+
   private updateChunkBounds(cx: number, cz: number): void {
     let min = MAX_RAW_HEIGHT
     let max = 0

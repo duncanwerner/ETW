@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Heightmap } from '../world/heightmap.ts'
+import { RELATIVE_LIFT } from './ground-line.ts'
 
 const SEGMENTS = 64
 /** Height above the ground in meters, to stay clear of it. */
@@ -37,7 +38,7 @@ export class SelectionRing {
         const px = x + Math.cos(angle) * reach
         const pz = z + Math.sin(angle) * reach
         // On water, it floats.
-        const y = Math.max(heightmap.heightAt(px, pz), 0) + LIFT
+        const y = Math.max(heightmap.heightAt(px, pz), 0) + LIFT + distance * RELATIVE_LIFT
         this.positions.setXYZ(i * 2 + side, px, y, pz)
       }
     }
