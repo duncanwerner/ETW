@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { BurningTree } from '../effects/burning-tree.ts'
 import { EffectLights, lightOnSmoke } from '../effects/effect-lights.ts'
 import { Effect, type EffectType } from '../effects/effect.ts'
+import { createStrands, Lightning } from '../effects/lightning.ts'
 import { ParticleRenderer } from '../effects/particle-renderer.ts'
 import { loadSheet, type Sheet } from '../effects/sheets.ts'
 import { Daylight } from '../render/daylight.ts'
@@ -12,6 +13,10 @@ export interface StageSettings {
   type: EffectType
   /** The entity type to set on fire, for effects that burn a tree. */
   tree?: string
+  /** Whether a bolt of lightning comes with the effect. */
+  lightning: boolean
+  /** Whether lightning lights up everything for a moment. */
+  skyFlash: boolean
   /** Whether the effect ends by itself. If so, it is repeated. */
   ends: boolean
   scale: number
@@ -40,6 +45,11 @@ export interface StageStats {
 const STATS_INTERVAL_MS = 500
 /** Time between repeats of an effect that ends. */
 const REPEAT_SECONDS = 3
+/** Where lightning comes from: the height of the clouds, and how far to the side, in meters. */
+const BOLT_HEIGHT = 180
+const BOLT_LEAN = [30, 60] as const
+/** How much brighter the sky gets when lightning strikes. */
+const SKY_FLASH = 2
 /** How much trees differ, as factors of the usual size and speed. */
 const TREE_SIZES = [0.7, 1.3] as const
 const TREE_PACES = [0.6, 1.5] as const
@@ -65,6 +75,7 @@ export class Stage {
   private settings: StageSettings
   private effects: Effect[] = []
   private trees: BurningTree[] = []
+  private bolts: Lightning[] = []
   private untilRepeat = 0
   /** The effect whose sheets are loaded or loading. */
   private sheetsFor: EffectType | undefined
@@ -138,6 +149,7 @@ export class Stage {
   restart(): void {
     this.effects = []
     this.removeTrees()
+    this.removeBolts(() => true)
     if (this.settings.type !== this.sheetsFor) this.loadSheets(this.settings.type)
     this.sheetsFor = this.settings.type
     this.startAll()
@@ -154,6 +166,7 @@ export class Stage {
   dispose(): void {
     this.renderer.setAnimationLoop(null)
     this.removeTrees()
+    this.removeBolts(() => true)
     this.events.abort()
     this.observer.disconnect()
     this.controls.dispose()
@@ -243,6 +256,24 @@ export class Stage {
     this.trees = []
   }
 
+  private removeBolts(which: (bolt: Lightning) => boolean): void {
+    for (const bolt of this.bolts.filter(which)) {
+      this.scene.remove(bolt.mesh)
+      bolt.dispose()
+    }
+    this.bolts = this.bolts.filter((bolt) => !which(bolt))
+  }
+
+  private strike(x: number, z: number): void {
+    const { amount, scale } = this.settings
+    const angle = Math.random() * 2 * Math.PI
+    const lean = between(BOLT_LEAN)
+    const from = { x: x + Math.cos(angle) * lean, y: BOLT_HEIGHT, z: z + Math.sin(angle) * lean }
+    const bolt = new Lightning(createStrands(from, { x, y: 0, z }, amount), scale)
+    this.bolts.push(bolt)
+    this.scene.add(bolt.mesh)
+  }
+
   /** The delay is for trees only. */
   private start(x: number, z: number, delay = 0): void {
     const { settings } = this
@@ -262,6 +293,7 @@ export class Stage {
       })
       return
     }
+    if (settings.lightning) this.strike(x, z)
     this.effects.push(new Effect(type, { x, y: 0, z }, { scale, amount, ringScale }))
   }
 
@@ -294,6 +326,9 @@ export class Stage {
     for (const effect of this.effects) effect.update(dt, { x: wind, z: 0 })
     this.effects = this.effects.filter((effect) => !effect.finished)
     for (const tree of this.trees) tree.update(dt, { x: wind, z: 0 })
+    const pixelSize = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / this.renderer.domElement.clientHeight
+    for (const bolt of this.bolts) bolt.update(dt, pixelSize)
+    this.removeBolts((bolt) => bolt.finished)
     if (ends) {
       this.untilRepeat -= dt
       if (this.untilRepeat <= 0) this.startAll()
@@ -313,6 +348,9 @@ export class Stage {
   private updateLight(hour: number): void {
     this.daylight.setHour(hour)
     const { direct, ambient, direction } = this.daylight
+    if (this.settings.skyFlash) {
+      ambient.intensity += SKY_FLASH * Math.max(0, ...this.bolts.map((bolt) => bolt.skyBrightness))
+    }
     direct.position.copy(direction).multiplyScalar(150)
     this.particles.setLight(lightOnSmoke(direct, ambient))
     // Shadows from a light in all directions take six more views of the scene,

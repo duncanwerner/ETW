@@ -50,12 +50,12 @@ test('wind carries particles, and the ground stops them', () => {
   assert.equal(falling.particles[0].y, 0)
 })
 
-test('explosions end, and the others do not', () => {
+test('explosions and lightning end, and the others do not', () => {
   for (const [kind, styles] of Object.entries(EFFECTS)) {
     for (const [style, type] of Object.entries(styles)) {
       const effect = new Effect(type, origin)
       run(effect, 6)
-      assert.equal(effect.finished, kind === 'explosion', `${kind} ${style}`)
+      assert.equal(effect.finished, ['explosion', 'lightning'].includes(kind), `${kind} ${style}`)
     }
   }
 })

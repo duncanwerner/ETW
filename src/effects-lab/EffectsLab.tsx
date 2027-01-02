@@ -15,14 +15,18 @@ const KIND_LABELS: Record<EffectKind, string> = {
   fire: 'Fire',
   smoke: 'Smoke',
   explosion: 'Explosion',
+  lightning: 'Lightning',
   tree: 'Burning tree',
 }
 const TREES = ENTITY_TYPES.filter(({ defaults }) => defaults.combustible).map(({ name }) => name)
+/** Effects that end by themselves. */
+const ENDING: readonly EffectKind[] = ['explosion', 'lightning']
 const COPIES = [1, 4, 25, 100]
 const DISTANCES = [
   { label: 'Close', meters: 22 },
   { label: 'Normal', meters: 70 },
   { label: 'Far', meters: 250 },
+  { label: 'Farthest', meters: 450 },
 ]
 
 /** Shows particle effects in different styles, to compare and tune them. */
@@ -40,7 +44,9 @@ export function EffectsLab() {
   const settings: StageSettings = {
     type: EFFECTS[firstKind][firstStyle],
     tree: firstKind === 'tree' ? TREES[0] : undefined,
-    ends: firstKind === 'explosion',
+    lightning: firstKind === 'lightning',
+    skyFlash: true,
+    ends: ENDING.includes(firstKind),
     scale: 1,
     amount: 1,
     ringScale: 1,
@@ -68,15 +74,19 @@ export function EffectsLab() {
     url.searchParams.set('effect', nextKind)
     url.searchParams.set('style', nextStyle)
     window.history.replaceState(null, '', url)
+    // Only from far away does all of a bolt fit in view.
+    if (nextKind === 'lightning' && !settings.lightning) stage?.setDistance(450)
     update({
       type: EFFECTS[nextKind][nextStyle],
       tree: nextKind === 'tree' ? chosenTree : undefined,
-      ends: nextKind === 'explosion',
+      lightning: nextKind === 'lightning',
+      ends: ENDING.includes(nextKind),
     })
   }
 
   onSettled(() => {
     stage = new Stage(canvas, { ...settings }, { stats: setStats, error: setError })
+    if (settings.lightning) stage.setDistance(450)
     return () => {
       stage?.dispose()
       stage = undefined
@@ -126,7 +136,7 @@ export function EffectsLab() {
         </Show>
         <Slider label="Size" min={25} max={300} value={shown().scale * 100} unit="%" onInput={(value) => update({ scale: value / 100 })} />
         <Slider label="Amount" min={25} max={300} value={shown().amount * 100} unit="%" onInput={(value) => update({ amount: value / 100 })} />
-        <Show when={kind() === 'explosion'}>
+        <Show when={ENDING.includes(kind())}>
           <Slider label="Ring" min={25} max={300} value={shown().ringScale * 100} unit="%" onInput={(value) => update({ ringScale: value / 100 })} />
         </Show>
         <Slider label="Wind" min={0} max={15} value={shown().wind} unit=" m/s" onInput={(wind) => update({ wind })} />
@@ -151,6 +161,16 @@ export function EffectsLab() {
           />
           Shadows from fire and blasts
         </label>
+        <Show when={kind() === 'lightning'}>
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={shown().skyFlash}
+              onChange={(e) => update({ skyFlash: e.currentTarget.checked })}
+            />
+            Flash in the sky
+          </label>
+        </Show>
         <label class="toggle">
           Copies
           <select onChange={(e) => update({ copies: Number(e.currentTarget.value) })}>

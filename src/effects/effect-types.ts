@@ -1,6 +1,7 @@
 import type { Curve, EffectLight, EffectType, Emitter } from './effect.ts'
+import { LIGHTNING_LIGHT } from './lightning.ts'
 
-export const EFFECT_KINDS = ['fire', 'smoke', 'explosion', 'tree'] as const
+export const EFFECT_KINDS = ['fire', 'smoke', 'explosion', 'lightning', 'tree'] as const
 export type EffectKind = (typeof EFFECT_KINDS)[number]
 
 /** Each effect is made in several styles, from different art, to compare them. */
@@ -132,7 +133,7 @@ const burningTree = (flames: Partial<Emitter>, smoke: Partial<Emitter>): EffectT
   ],
 })
 
-export const EFFECTS: Record<EffectKind, Record<EffectStyle, EffectType>> = {
+const PARTICLE_EFFECTS: Record<Exclude<EffectKind, 'lightning'>, Record<EffectStyle, EffectType>> = {
   fire: {
     animated: {
       light: fireLight,
@@ -510,5 +511,17 @@ export const EFFECTS: Record<EffectKind, Record<EffectStyle, EffectType>> = {
       },
       { sheets: ['softSmoke'], color: [0.1, 0.095, 0.09] },
     ),
+  },
+}
+
+/** An explosion as lightning causes it, in its light. The bolt itself is a Lightning. */
+const struck = ({ emitters }: EffectType): EffectType => ({ emitters, light: LIGHTNING_LIGHT })
+
+export const EFFECTS: Record<EffectKind, Record<EffectStyle, EffectType>> = {
+  ...PARTICLE_EFFECTS,
+  lightning: {
+    animated: struck(PARTICLE_EFFECTS.explosion.animated),
+    puffs: struck(PARTICLE_EFFECTS.explosion.puffs),
+    soft: struck(PARTICLE_EFFECTS.explosion.soft),
   },
 }

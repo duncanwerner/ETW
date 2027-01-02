@@ -114,8 +114,8 @@ are listed.
 
 ## Effects lab
 
-With the dev server running, <http://localhost:5173/effects.html> shows fire, smoke, explosions and
-burning trees, each made from three different sets of art to compare. Like the asset browser, it is
+With the dev server running, <http://localhost:5173/effects.html> shows fire, smoke, explosions, lightning
+and burning trees, each made from three different sets of art to compare. Like the asset browser, it is
 a development tool, reads its art from `kits/`, and is not part of the production build.
 
 It uses the Particle Pack and Smoke Particles from the list above, and animated sheets that Unity
@@ -131,6 +131,7 @@ done
 ```
 
 `src/effects/effect-types.ts` describes the effects, and is the file to edit to tune them.
+The bolt of lightning isn't made of particles: its shape and timing are in `src/effects/lightning.ts`.
 
 ## How it fits together
 
@@ -142,6 +143,7 @@ done
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
   The effects lab shows all of them, and the game uses burning trees and explosions.
+  `lightning.ts` makes up and draws bolts, which only the lab has so far.
 - `src/ui/` and `src/App.tsx`: the interface, in SolidJS.
 - `scripts/`: prepares downloaded art for the game.
 - `tests/`: unit tests for everything that works without a GPU.
