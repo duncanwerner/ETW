@@ -27,6 +27,9 @@ const OBSTACLE = [214, 142, 54] as const
 const TOO_DEEP = [38, 84, 128] as const
 /** Too steep, or too shallow for a boat. */
 const IMPASSABLE = [122, 58, 50] as const
+/** Places that the unit stays away from because it went in circles there. */
+const MARKER = '#ff6b57'
+const MARKER_FILL = 'rgb(255 107 87 / 30%)'
 /** As in the world. */
 const ROUTE = '#ffd34d'
 const UNKNOWN_TEAM = '#e6e9ed'
@@ -172,6 +175,15 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw, route }
   for (const meters of [MAP_REACH / 2, MAP_REACH]) {
     context.beginPath()
     context.arc(x, y, meters * PIXELS_PER_METER, 0, 2 * Math.PI)
+    context.stroke()
+  }
+  context.strokeStyle = MARKER
+  context.fillStyle = MARKER_FILL
+  context.lineWidth = 3
+  for (const marker of map.markers) {
+    context.beginPath()
+    context.arc(...toPixels(marker), marker.radius * PIXELS_PER_METER, 0, 2 * Math.PI)
+    context.fill()
     context.stroke()
   }
   if (route) {

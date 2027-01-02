@@ -168,9 +168,18 @@ Conventions and decisions:
   the same length whatever the frame rate. They drive on the ground as it really is, so they can run
   into what they didn't know of, which stops them and goes on their map.
 - Units plan their routes in `src/game/route.ts`, by travel time on their own map. Unknown ground counts
-  as level and passable. They plan again when something turns out to be in the way, and now and then to
+  as level and passable. They keep away from
+  obstacles and from ground that they can't cross if there is room, and take corners in curves. They plan again when something turns out to be in the way, and now and then to
   see whether there is a quicker way. How much is searched in each step is limited, so some units may
   have to wait a moment for their turn.
+- Units can go in circles, as they forget, and don't see past the edge of their map. So they remember
+  roughly where they have been, in `src/game/trail.ts`, and prefer to leave their map elsewhere. One
+  that still comes back to a place going the same way marks what is ahead as impassable for itself.
+  Markers don't fade, but the oldest goes if no route is left.
+- Units of a team that are within shouting distance tell each other where they are and how they move,
+  but nothing of what they have seen. Aircraft don't. Units plan around those that stand, and steer
+  around those that move, in `src/game/avoidance.ts`. Of two in a team, the one with the shorter way
+  left goes first. How fast others move follows from seeing them twice.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GROUND_LASTS, LocalMap } from '../src/game/local-map.ts'
-import { findRoute, timeFor, unitsNear, type Point, type Surroundings } from '../src/game/route.ts'
+import { findRoute, pointAhead, timeFor, unitsNear, type Point, type Surroundings } from '../src/game/route.ts'
 import { MIN_HEIGHT, HEIGHT_STEP } from '../src/world/heightmap.ts'
 import { unitType } from '../src/world/unit-types.ts'
 
@@ -10,7 +10,7 @@ function setup(typeName = 'tank') {
   const from = { x: 501, z: 501 }
   const map = new LocalMap(from.x, from.z)
   const type = unitType(typeName)
-  const surroundings: Surroundings = { type, map, now: 0, width: 1000, depth: 1000, others: [] }
+  const surroundings: Surroundings = { type, map, now: 0, width: 1000, depth: 1000, others: [], visitsTo: () => 0 }
   const see = (x: number, z: number, isObstacle: boolean, height = 10) => {
     const level = Math.round((height - MIN_HEIGHT) / HEIGHT_STEP)
     map.seeGround(x, z, { obstacles: [isObstacle ? 1 : 0], slopes: [0], lowest: [level], highest: [level] }, 0, 0)
@@ -145,4 +145,73 @@ test('a unit that touches a corner first moves away from it', () => {
   const length = Math.hypot(first.x - from.x, first.z - from.z)
   const at = { x: from.x + ((first.x - from.x) / length) * 0.1, z: from.z + ((first.z - from.z) / length) * 0.1 }
   assert.ok(Math.hypot(at.x - 500, at.z - 502) >= 0.5, JSON.stringify(first))
+})
+
+test('marked places are avoided', () => {
+  const { map, plan, crossing } = setup()
+  map.markers.push({ x: 531, z: 501, radius: 10 })
+  assert.ok(Math.abs(crossing(plan(AHEAD).points, 531)! - 501) >= 12.5)
+})
+
+test('off the map, routes prefer places where the unit has not been', () => {
+  const { surroundings, wall, plan } = setup()
+  wall(401, 599)
+  const far = { x: 900, z: 490 }
+  assert.ok(plan(far).points.at(-1)!.z < 501, 'the north end is nearer')
+  surroundings.visitsTo = (_, z) => (z < 501 ? 1 : 0)
+  assert.ok(plan(far).points.at(-1)!.z > 501)
+})
+
+test('units keep their whole size away from ground that they cannot cross, if there is room', () => {
+  for (const [half, least] of [[8, 3], [3, 1]] as const) {
+    const { map, see, plan } = setup()
+    // A ridge with a path along its edge, and nothing but steep ground around it.
+    for (let x = 401; x <= 599; x += 2) {
+      for (let z = 401; z <= 599; z += 2) {
+        const isRidge = x > 490 && Math.abs(z - 501) < half
+        map.seeGround(x, z, { obstacles: [0], slopes: [isRidge ? 0 : 200], lowest: [30000], highest: [30000] }, 0, 0)
+        if (isRidge && z > 501 + half - 3) map.seePath(x, z, true, 0)
+      }
+    }
+    see(501, 501, false)
+    const { points, isPartial } = plan({ x: 595, z: 501 })
+    assert.equal(isPartial, false)
+    for (const { z } of points) assert.ok(half - Math.abs(z - 501) >= least, `${z} on a ridge of ${2 * half} m`)
+  }
+})
+
+test('along a slanted edge, the route is straight instead of in steps', () => {
+  const { from, see, plan } = setup('hovercraft')
+  // Obstacles on one side of a line from northwest to southeast, which isn't along the cells.
+  for (let x = 481; x <= 561; x += 2) {
+    const edge = 505 + (x - 501) * 0.6
+    for (let z = 401; z <= 599; z += 2) if (z > edge + 4) see(x, z, true)
+  }
+  const { points } = plan({ x: 561, z: 536 })
+  let turned = 0
+  let before: number | undefined
+  let at: Point = from
+  for (const point of points) {
+    const direction = Math.atan2(point.z - at.z, point.x - at.x)
+    if (before !== undefined) turned += Math.abs(direction - before)
+    before = direction
+    at = point
+  }
+  assert.ok(turned < Math.PI / 3, `${turned}`)
+})
+
+test('units that move are not planned around', () => {
+  const { from, map, surroundings } = setup()
+  map.seeUnit(7, { position: { x: 531, z: 501 }, velocity: { x: -2, z: 0 }, type: 'tank' }, 0)
+  map.seeUnit(8, { position: { x: 521, z: 501 }, velocity: { x: 0, z: 0 }, type: 'tank' }, 0)
+  assert.deepEqual(unitsNear(from, surroundings.type, map, 0, 40), [{ x: 521, z: 501, room: 5 }])
+})
+
+test('units aim ahead along the line, but not past a sharp corner', () => {
+  const from = { x: 0, z: 0 }
+  const close = (a: Point, x: number, z: number) => assert.ok(Math.hypot(a.x - x, a.z - z) < 1e-6, JSON.stringify(a))
+  close(pointAhead({ x: 4, z: 0 }, from, [{ x: 10, z: 0 }], 2), 6, 0)
+  close(pointAhead({ x: 9, z: 0 }, from, [{ x: 10, z: 0 }], 3), 12, 0)
+  close(pointAhead({ x: 9, z: 0 }, from, [{ x: 10, z: 0 }, { x: -5, z: 0 }], 3), 12, 0)
+  close(pointAhead({ x: 4, z: 3 }, from, [{ x: 10, z: 0 }], 0.5), 7.5, 0)
 })

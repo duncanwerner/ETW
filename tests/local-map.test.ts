@@ -59,7 +59,18 @@ test('what is known of a unit adds up, and can stay incomplete', () => {
   assert.equal(map.contacts.get(7)?.team, undefined)
   map.seeUnit(7, { position: { x: 113, z: 100 }, type: 'tank' }, 2)
   const { position, velocity, type, team } = map.contacts.get(7)!
-  assert.deepEqual([position.seenAt, velocity?.seenAt, type?.value, team], [2, 1, 'tank', undefined])
+  assert.deepEqual([position.seenAt, velocity?.value, type?.value, team], [2, { x: 3, z: 0 }, 'tank', undefined])
+})
+
+test('velocity follows from two sightings, unless they are too far apart', () => {
+  const map = new LocalMap(100, 100)
+  const velocity = () => map.contacts.get(7)?.velocity?.value
+  map.seeUnit(7, { position: { x: 110, z: 100 } }, 1)
+  assert.equal(velocity(), undefined)
+  map.seeUnit(7, { position: { x: 112, z: 99 } }, 2)
+  assert.deepEqual(velocity(), { x: 2, z: -1 })
+  map.seeUnit(7, { position: { x: 130, z: 99 } }, 9)
+  assert.deepEqual(map.contacts.get(7)?.velocity, { value: { x: 2, z: -1 }, seenAt: 2 }, 'nothing new')
 })
 
 test('trust falls with age, until contacts are forgotten', () => {

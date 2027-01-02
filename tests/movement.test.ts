@@ -13,8 +13,8 @@ import { unitType } from '../src/world/unit-types.ts'
 const NORTH = 0
 const EAST = Math.PI / 2
 
-function setup(height: (x: number, z: number) => number = () => 10, strategy: Strategy = seekGoal) {
-  const heightmap = new Heightmap(4, 4, () => true)
+function setup(height: (x: number, z: number) => number = () => 10, strategy: Strategy = seekGoal, chunks = 4) {
+  const heightmap = new Heightmap(chunks, chunks, () => true)
   heightmap.fill(height)
   const map = { ...emptyMap(heightmap), ground: new GroundGrid(heightmap) }
   const grid = new SightGrid(map)
@@ -22,7 +22,7 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
   const collisions: Collision[] = []
   const movement = new Movement({ grid, beacons: map.beacons, maps }, strategy, (one) => collisions.push(one))
   const { units, beacons, entities } = map
-  const all = { x0: 0, z0: 0, x1: 127, z1: 127 }
+  const all = { x0: 0, z0: 0, x1: chunks * 32 - 1, z1: chunks * 32 - 1 }
   const sensing = new Sensing(grid, maps)
   let now = 0
   return {
@@ -251,4 +251,108 @@ test('boats get off the shore again', () => {
   }
   assert.ok(collisionsWith(false, 300) > 0, 'it has to feel its way around')
   assert.equal(collisionsWith(true, 60), 0)
+})
+
+test('units get around what is larger than their map', () => {
+  const isWall = (x: number, z: number) => x >= 240 && x <= 250 && z >= 60 && z <= 452
+  // Open to the west, where the unit comes from, and 150 m deep.
+  const isPocket = (x: number, z: number) =>
+    x >= 150 && x <= 300 && z >= 180 && z <= 330 && (z <= 190 || z >= 320 || x >= 290)
+  for (const [name, isCliff] of Object.entries({ isWall, isPocket })) {
+    const { add, goal, run, distance } = setup((x, z) => (isCliff(x, z) ? 30 : 10), seekGoal, 8)
+    const tank = add('tank', 30, 232)
+    goal(450, 256)
+    run(600, { frame: 0.05, senses: true })
+    assert.ok(distance(tank, 450, 256) <= 10, name)
+  }
+})
+
+test('markers are dropped when they block the only way, and for another goal', () => {
+  // A small island with a bridge of land, 12 m wide.
+  const { beacons, maps, add, goal, run, distance } = setup((x, z) =>
+    Math.abs(z - 100) < 6 || (x < 60 && Math.abs(z - 100) < 20) ? 10 : -10,
+  )
+  const tank = add('tank', 30, 100)
+  const first = goal(200, 100)
+  run(1, { senses: true })
+  const { markers } = maps.of(tank)!
+  markers.push({ x: 120, z: 100, radius: 8 })
+  run(90, { senses: true })
+  assert.ok(distance(tank, 200, 100) <= 10, `${distance(tank, 200, 100)}`)
+  assert.equal(markers.length, 0)
+  markers.push({ x: 120, z: 100, radius: 8 })
+  beacons.remove(first)
+  goal(20, 100)
+  run(1, { senses: true })
+  assert.equal(markers.length, 0)
+})
+
+test('units take corners in a curve, without stopping or turning too far', () => {
+  for (const [type, level] of [['tank', 10], ['hovercraft', 10], ['hovercraft', -10], ['boat', -10]] as const) {
+    const { units, maps, add, goal, run, distance } = setup(() => level)
+    const id = add(type, 40, 120)
+    goal(130, 200)
+    // A wall to the south that the unit knows of, and that ends halfway.
+    for (let x = 1; x <= 120; x += 2) {
+      const facts = { obstacles: [1], slopes: [0], lowest: [30000], highest: [30000] }
+      for (const z of [131, 133, 135]) maps.of(id)!.seeGround(x, z, facts, 0, 0)
+    }
+    let slowest = Infinity
+    let farthest = 0
+    run(60, {
+      each: () => {
+        const { x, z, heading, speed } = units.get(id)!
+        farthest = Math.max(farthest, heading)
+        if (x > 110 && z < 160) slowest = Math.min(slowest, speed)
+      },
+    })
+    assert.ok(distance(id, 130, 200) <= 10, type)
+    assert.ok(slowest > 1.5, `${type} slows to ${slowest}`)
+    assert.ok(farthest < Math.PI + 0.1, `${type} turns to ${farthest}`)
+  }
+})
+
+test('teammates nearby know of each other without sensors, and others do not', () => {
+  const { maps, add, run } = setup()
+  const first = add('infantry', 100, 100)
+  const near = add('infantry', 120, 100)
+  const far = add('infantry', 140, 100)
+  const enemy = add('infantry', 110, 100, EAST, 'blue')
+  const plane = add('aircraft', 105, 100)
+  run(0.5)
+  const known = [...maps.of(first)!.contacts.keys()]
+  assert.deepEqual(known, [near])
+  assert.deepEqual([...maps.of(near)!.contacts.keys()].sort(), [first, far])
+  assert.equal(maps.of(enemy)!.contacts.size + maps.of(plane)!.contacts.size, 0)
+})
+
+test('squads of a team that meet pass each other, and nobody is left spinning', () => {
+  const ends = new Map<object, { x: number; z: number }>()
+  const swap: Strategy = ({ self }) => {
+    if (!ends.has(self)) ends.set(self, { x: self.x < 128 ? self.x + 80 : self.x - 80, z: self.z })
+    return { aim: 'other side', ...ends.get(self)!, within: 4 }
+  }
+  const { units, movement, collisions, add, run } = setup(() => 10, swap)
+  const ids: number[] = []
+  for (let i = 0; i < 6; i++) {
+    const [column, row] = [i % 2, Math.floor(i / 2)]
+    ids.push(add('infantry', 90 + column * 3, 100 + row * 3 + column * 0.4))
+    ids.push(add('infantry', 166 + column * 3, 100.5 + row * 3, -EAST))
+  }
+  const turned = new Map(ids.map((id) => [id, 0]))
+  const before = new Map(ids.map((id) => [id, units.get(id)!.heading]))
+  run(80, {
+    frame: 0.05,
+    senses: true,
+    each: () => {
+      for (const id of ids) {
+        const { heading } = units.get(id)!
+        turned.set(id, turned.get(id)! + Math.abs(heading - before.get(id)!))
+        before.set(id, heading)
+      }
+    },
+  })
+  for (const id of ids) assert.equal(movement.describe(id), 'At the other side')
+  assert.ok(collisions.length <= 1, `${collisions.length} collisions`)
+  assert.ok(Math.max(...turned.values()) < 12 * Math.PI, `${Math.max(...turned.values())}`)
 })

@@ -3,13 +3,15 @@ import { forEachCell } from '../world/cells.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
 import { groundProblem, isMobile, mediumAt, unitType, type UnitType } from '../world/unit-types.ts'
 import type { Unit } from '../world/units.ts'
+import { avoid, type Choice, type Neighbor } from './avoidance.ts'
 import type { LocalMaps } from './local-map.ts'
 import type { SightGrid } from './sight-grid.ts'
 import { paceOn } from './pace.ts'
 import {
-  findRoute, isRouteClear, spaceAround, timeFor, unitsNear, type Point, type Route, type Surroundings,
+  findRoute, isRouteClear, isWayClear, pointAhead, pointAlong, timeFor, unitsNear, USUAL_FOOTPRINT, type Point, type Route, type Surroundings,
 } from './route.ts'
 import type { Intent, Strategy } from './strategies.ts'
+import { addMarker, nextMarkerRadius, Trail } from './trail.ts'
 
 /** Seconds of game time in one step. Always the same, so that games don't depend on the frame rate. */
 export const STEP = 0.05
@@ -43,15 +45,40 @@ const UNITS_IN_THE_WAY = 12
 const WORTH_CHANGING = 0.95
 /** Cells that all units together can search in one step. The others have to wait for the next. */
 const WORK_PER_STEP = 800
-/** How far units may swing out in corners, in meters. */
-const TIGHTEST_SWING = 0.2
-const WIDEST_SWING = 3
-/** Share of the free space that they use for that. */
-const SWING_SHARE = 0.5
-/** The space counts at these distances after a corner, in meters. */
-const SWING_PLACES = [0, 2, 4, 6]
+/** How far units may swing out where they turn, in meters. */
+const SWING = 0.2
+/** Units aim at the place on their route where they will be in this many seconds, within limits in meters. */
+const LOOK_AHEAD = 0.4
+const NEAREST_AIM = 1.5
+const FARTHEST_AIM = 3
+/** The same for units that touch something, which have to follow their route exactly. */
+const TOUCHING_AIM = 0.2
 /** Units that can't turn on the spot back up this far from what they ran into, in meters. */
 const BACK_UP = 8
+
+/** Units of a team that are this near tell each other how they move, in meters. Not aircraft. */
+const SHOUTING_DISTANCE = 30
+/** Seconds between two shouts. */
+const SHOUT_EVERY = 0.2
+/** Seconds for which units stick to how they avoid others. */
+const AVOID_EVERY = 0.15
+/** Units farther away than this can't get in the way soon, in meters. */
+const AVOID_WITHIN = 30
+/** Units that have hardly moved for this long look for another route, in seconds. */
+const PATIENCE = 1.5
+/** Units next to one that has arrived are there as well, with this much space between them, in meters. */
+const CROWD_SPACE = 1.5
+
+/** What a unit shouts to those of its team nearby. */
+interface Shout {
+  x: number
+  z: number
+  velocity: Point
+  /** How far it is from what it wants, in meters, or 0 if it is there or wants nothing. */
+  left: number
+  arrival?: Intent
+  at: number
+}
 
 /** A unit ran into something. */
 export interface Collision {
@@ -75,9 +102,6 @@ interface Plan extends Route {
   madeAt: number
   /** Where the line to the next point starts. */
   from: Point
-  /** How far the unit can swing out after each point, in meters, and on the line that it is on. */
-  swings: number[]
-  swing: number
 }
 
 /** How a unit is doing. */
@@ -90,8 +114,19 @@ interface Drive {
   /** Where it arrived, and what for. */
   arrival?: { x: number; z: number; intent: Intent }
   plan?: Plan
+  /** Where it has been on its way to its target. */
+  trail: Trail
+  /** What it wanted last, if anything. */
+  target?: Intent
   /** When to check the route next, in seconds of game time. */
   checkAt: number
+  /** What it heard last from each of its team nearby, by their ids. */
+  heard: Map<number, Shout>
+  /** What it does to avoid others, and until when it sticks to that. */
+  avoiding: Choice
+  avoidUntil: number
+  /** Seconds for which it has hardly moved, though it wants to. */
+  waited: number
   /** Meters left to go backward. */
   backingUp: number
   /** What it ran into, and where it was then. */
@@ -116,6 +151,7 @@ export class Movement {
   private readonly waiting = new Set<number>()
   /** The same for those that have one, and only look for a better one. They come last. */
   private readonly curious = new Set<number>()
+  private shoutAt = 0
 
   constructor(
     { grid, beacons, maps }: { grid: SightGrid; beacons: BeaconStore; maps: LocalMaps },
@@ -173,17 +209,19 @@ export class Movement {
   private step(now: number, held: number | undefined): void {
     const { units } = this.grid
     for (const id of this.drives.keys()) if (!units.get(id)) this.drives.delete(id)
+    this.shout(now)
     this.findRoutes(now)
     for (const [id, unit] of units.entries()) {
       const type = unitType(unit.type)
       if (!isMobile(type)) continue
       const { x, z, heading } = unit
       let drive = this.drives.get(id)
-      if (!drive) this.drives.set(id, (drive = { before: { x, z, heading }, start: { x, z, heading }, checkAt: 0, backingUp: 0 }))
+      if (!drive) this.drives.set(id, (drive = { before: { x, z, heading }, start: { x, z, heading }, checkAt: 0, backingUp: 0, heard: new Map(), avoiding: { turn: 0, share: 1, isUrgent: false }, avoidUntil: 0, waited: 0, trail: new Trail() }))
       drive.before = { x, z, heading }
       if (id === held) {
         drive.start = drive.before
         drive.plan = undefined
+        drive.trail.restart()
         units.move(id, { x, z, heading, speed: 0 })
       } else this.drive(id, unit, type, drive, now)
     }
@@ -199,6 +237,7 @@ export class Movement {
 
     const top = this.topSpeed(type, unit)
     const wanted = this.steer(unit, type, drive, top)
+    if (!type.operatesOn.air) this.makeWay(id, unit, type, drive, wanted, now)
     const change = type.acceleration * STEP
     const isSlowing = Math.abs(wanted.speed) < Math.abs(unit.speed) || wanted.speed * unit.speed < 0
     const most = change * (isSlowing ? BRAKING : 1)
@@ -242,9 +281,86 @@ export class Movement {
     if (drive.plan && now - drive.plan.madeAt >= REPLAN_AFTER) this.waiting.add(id)
   }
 
+  /** Lets units of a team that are near each other tell where they are, and how they move. */
+  private shout(now: number): void {
+    if (now < this.shoutAt) return
+    this.shoutAt = now + SHOUT_EVERY
+    const crowds = new Map<string, { id: number; unit: Readonly<Unit>; drive: Drive; shout: Shout }[]>()
+    for (const [id, drive] of this.drives) {
+      const unit = this.grid.units.get(id)!
+      drive.heard.clear()
+      if (unitType(unit.type).operatesOn.air) continue
+      const { x, z, heading, speed } = unit
+      const { intent, arrival } = drive
+      const shout: Shout = {
+        x, z, at: now,
+        velocity: { x: Math.sin(heading) * speed, z: -Math.cos(heading) * speed },
+        left: intent && !arrival ? Math.hypot(intent.x - x, intent.z - z) : 0,
+        arrival: arrival?.intent,
+      }
+      const team = crowds.get(unit.team) ?? []
+      crowds.set(unit.team, team)
+      for (const other of team) {
+        if (Math.hypot(other.unit.x - x, other.unit.z - z) > SHOUTING_DISTANCE) continue
+        for (const [hearer, speaker, heard] of [[id, other.id, other.shout], [other.id, id, shout]] as const) {
+          this.drives.get(hearer)!.heard.set(speaker, heard)
+          const { type, team } = this.grid.units.get(speaker)!
+          this.maps.of(hearer)?.seeUnit(speaker, { position: { x: heard.x, z: heard.z }, velocity: heard.velocity, type, team }, now)
+        }
+      }
+      team.push({ id, unit, drive, shout })
+    }
+  }
+
+  /** Changes what a unit wants to do so that it doesn't get in the way of others. */
+  private makeWay(
+    id: number, unit: Readonly<Unit>, type: UnitType, drive: Drive,
+    wanted: { heading: number; speed: number }, now: number,
+  ): void {
+    const wants = wanted.speed > 0
+    if (wants && (now >= drive.avoidUntil || drive.avoiding.isUrgent)) {
+      drive.avoidUntil = now + AVOID_EVERY
+      const map = this.maps.of(id)!
+      const left = drive.intent ? Math.hypot(drive.intent.x - unit.x, drive.intent.z - unit.z) : 0
+      const neighbors: Neighbor[] = []
+      for (const [otherId, { position, velocity, type: known }] of map.contacts) {
+        const other = known && unitType(known.value)
+        if (other && (other.operatesOn.air || !isMobile(other))) continue
+        const shout = drive.heard.get(otherId)
+        const age = now - position.seenAt
+        // Only those of its team say when they have moved on.
+        if (!shout && age > 1) continue
+        const speed = velocity?.value ?? { x: 0, z: 0 }
+        const x = position.value.x + speed.x * age
+        const z = position.value.z + speed.z * age
+        if (Math.hypot(x - unit.x, z - unit.z) > AVOID_WITHIN) continue
+        // The same for both, so that only one of them makes way.
+        const goesFirst = !shout || shout.left < left || (shout.left === left && otherId < id)
+        neighbors.push({ x, z, velocity: speed, room: type.footprint + (other ? other.footprint : USUAL_FOOTPRINT), goesFirst })
+      }
+      const surroundings = this.surroundingsOf(id, unit, type, now, 0)
+      drive.avoiding = avoid(unit, type, wanted, neighbors, drive.avoiding.turn, (heading, distance) =>
+        isWayClear(unit, heading, distance, surroundings))
+    }
+    if (wants) {
+      wanted.heading += drive.avoiding.turn
+      wanted.speed *= drive.avoiding.share
+    }
+    drive.waited = wants && Math.abs(unit.speed) < 0.3 ? drive.waited + STEP : 0
+    if (drive.waited < PATIENCE || !drive.plan) return
+    drive.waited = 0
+    this.waiting.add(id)
+  }
+
   /** Notices what a unit has passed, and when it needs another route. */
   private checkPlan(id: number, unit: Readonly<Unit>, type: UnitType, drive: Drive, now: number): void {
     const { intent } = drive
+    if (intent && !(drive.target && isSamePlace(intent, drive.target))) {
+      // What led in circles on the way to one place may be right for another.
+      drive.target = intent
+      drive.trail = new Trail()
+      this.maps.of(id)!.markers.length = 0
+    }
     if (drive.plan && !(intent && isSamePlace(intent, drive.plan.intent))) drive.plan = undefined
     if (!intent || drive.arrival) {
       this.waiting.delete(id)
@@ -258,8 +374,8 @@ export class Movement {
     }
     while (plan.points.length > 0 && hasPassed(unit, plan.from, plan.points[0])) {
       plan.from = plan.points.shift()!
-      plan.swing = plan.swings.shift()!
     }
+    if (drive.trail.add(unit.x, unit.z)) this.leaveCircle(id, unit, type, drive, plan)
     const age = now - plan.madeAt
     if (age >= REPLAN_AFTER && plan.points.length === 0 && !plan.isPartial) this.waiting.add(id)
     else if (age >= REPLAN_EVERY) this.curious.add(id)
@@ -267,6 +383,22 @@ export class Movement {
     drive.checkAt = now + CHECK_EVERY
     const surroundings = this.surroundingsOf(id, unit, type, now, UNITS_IN_THE_WAY)
     if (!isRouteClear(unit, plan.points, CHECK_REACH, surroundings)) this.waiting.add(id)
+  }
+
+  /** Marks what is ahead of a unit that went in a circle, so that it has to find another way. */
+  private leaveCircle(id: number, unit: Readonly<Unit>, type: UnitType, drive: Drive, plan: Plan): void {
+    const { markers } = this.maps.of(id)!
+    const { intent } = plan
+    const radius = nextMarkerRadius(markers, unit.x, unit.z)
+    const center = pointAlong(unit, plan.points, radius + type.footprint + 1)
+    drive.trail.restart()
+    // It must neither cover the target nor the unit.
+    const toTarget = Math.hypot(intent.x - center.x, intent.z - center.z) - type.footprint
+    const toUnit = Math.hypot(unit.x - center.x, unit.z - center.z) - type.footprint
+    const room = Math.min(radius, toTarget, toUnit)
+    if (room <= 1) return
+    addMarker(markers, { ...center, radius: room })
+    this.waiting.add(id)
   }
 
   /** Gives routes to units that wait for one, as far as there is time. */
@@ -289,7 +421,15 @@ export class Movement {
     const surroundings = this.surroundingsOf(id, unit, unitType(unit.type), now, UNITS_REACH)
     // A bit farther in than necessary, as units stop slightly early.
     const target = { x: intent.x, z: intent.z, within: intent.within * 0.8 }
-    const { route, work } = findRoute(unit, target, surroundings)
+    const { markers } = surroundings.map
+    let { route, work } = findRoute(unit, target, surroundings)
+    while (route.isPartial && markers.length > 0) {
+      // Perhaps one of them blocks the only way.
+      markers.shift()
+      const next = findRoute(unit, target, surroundings)
+      route = next.route
+      work += next.work
+    }
     const { plan } = drive
     if (plan && plan.points.length > 0 && !plan.isPartial && !route.isPartial) {
       const time = (points: readonly Point[]) =>
@@ -303,8 +443,6 @@ export class Movement {
     drive.plan = {
       ...route, intent, madeAt: now,
       from: { x: unit.x, z: unit.z },
-      swings: route.points.map((point, i) => swingAfter(point, route.points[i + 1], surroundings)),
-      swing: swingAfter(unit, route.points[0], surroundings),
     }
     return work
   }
@@ -312,15 +450,30 @@ export class Movement {
   private surroundingsOf(id: number, unit: Readonly<Unit>, type: UnitType, now: number, reach: number): Surroundings {
     const { width, depth } = this.grid.heightmap
     const map = this.maps.of(id)!
-    return { type, map, now, width, depth, others: unitsNear(unit, type, map, now, reach) }
+    const { trail } = this.drives.get(id)!
+    return { type, map, now, width, depth, others: unitsNear(unit, type, map, now, reach), visitsTo: trail.visitsTo.bind(trail) }
   }
 
-  private checkArrival({ x, z }: Readonly<Unit>, drive: Drive): void {
+  private checkArrival(unit: Readonly<Unit>, drive: Drive): void {
+    const { x, z } = unit
     const { intent, arrival } = drive
     const isSame = intent && arrival && isSamePlace(intent, arrival.intent)
     if (!isSame || Math.hypot(arrival.x - x, arrival.z - z) > LEFT_BEHIND) drive.arrival = undefined
     if (intent && !drive.arrival && Math.hypot(intent.x - x, intent.z - z) <= intent.within) {
       drive.arrival = { x, z, intent }
+    }
+    if (!intent || drive.arrival) return
+    const left = Math.hypot(intent.x - x, intent.z - z)
+    if (left > CROWD_REACH) return
+    const { footprint } = unitType(unit.type)
+    for (const [otherId, other] of drive.heard) {
+      if (!other.arrival || !isSameCrowd(other.arrival, intent)) continue
+      const otherUnit = this.grid.units.get(otherId)
+      const room = footprint + (otherUnit ? unitType(otherUnit.type).footprint : USUAL_FOOTPRINT) + CROWD_SPACE
+      // Only behind it, as there may be space on the other side.
+      if (Math.hypot(other.x - x, other.z - z) > room || Math.hypot(intent.x - other.x, intent.z - other.z) > left) continue
+      drive.arrival = { x, z, intent }
+      return
     }
   }
 
@@ -328,7 +481,7 @@ export class Movement {
   private joinCrowd({ x, z }: Readonly<Unit>, drive: Drive, { otherId }: Collision): void {
     const { intent } = drive
     const other = otherId === undefined ? undefined : this.drives.get(otherId)?.arrival
-    if (!intent || !other || !isSamePlace(intent, other.intent)) return
+    if (!intent || !other || !isSameCrowd(intent, other.intent)) return
     if (Math.hypot(intent.x - x, intent.z - z) <= CROWD_REACH) drive.arrival = { x, z, intent }
   }
 
@@ -337,22 +490,26 @@ export class Movement {
     const { intent, arrival, start, plan } = drive
     if (type.minSpeed > 0) return { heading: circle(unit, intent ?? start), speed: top }
     if (!intent || arrival) return { heading: unit.heading, speed: 0 }
-    const next = plan?.points[0]
-    if (!next) return { heading: unit.heading, speed: 0 }
-    const heading = Math.atan2(next.x - unit.x, unit.z - next.z)
+    if (!plan || plan.points.length === 0) return { heading: unit.heading, speed: 0 }
+    // Not at the next point, which can be so near that its direction changes quickly.
+    const ahead = drive.blocked
+      ? TOUCHING_AIM
+      : Math.min(Math.max(Math.abs(unit.speed) * LOOK_AHEAD, NEAREST_AIM), FARTHEST_AIM)
+    const aim = pointAhead(unit, plan.from, plan.points, ahead)
+    const heading = Math.atan2(aim.x - unit.x, unit.z - aim.z)
     if (drive.backingUp > 0) return { heading, speed: -top * TURNING_SPEED }
     const off = Math.abs(turnBetween(unit.heading, heading))
     let speed = top * Math.max(Math.cos(off), 0)
     if (!type.pivots) speed = Math.max(speed, top * TURNING_SPEED)
     else if (off > PIVOT_BEYOND) speed = 0
-    speed = Math.min(speed, turningSpeed(type, top, off, plan.swing))
+    speed = Math.min(speed, turningSpeed(type, top, off, 0))
     // Slow enough to still be able to take each corner, and to stop at the end.
     let distance = 0
     let at: Point = unit
     for (const [i, point] of plan.points.entries()) {
       distance += Math.hypot(point.x - at.x, point.z - at.z)
       if (distance > (speed * speed) / (2 * type.acceleration)) break
-      const corner = cornerSpeed(type, top, at, point, plan.points[i + 1], plan.swings[i])
+      const corner = cornerSpeed(type, top, at, point, plan.points[i + 1])
       speed = Math.min(speed, Math.sqrt(corner * corner + 2 * type.acceleration * distance))
       at = point
     }
@@ -455,19 +612,6 @@ function timeToFace({ x, z, heading }: Pose, { turnRate }: UnitType, point: Poin
   return (Math.abs(turn) * 180) / Math.PI / turnRate
 }
 
-/** How far a unit can swing out from the line between two points, near the first. */
-function swingAfter(from: Point, to: Point | undefined, surroundings: Surroundings): number {
-  const length = to ? Math.hypot(to.x - from.x, to.z - from.z) : 0
-  let space = WIDEST_SWING
-  for (const away of SWING_PLACES) {
-    if (away > length) break
-    const t = to && length > 0 ? away / length : 0
-    const at = { x: from.x + ((to?.x ?? 0) - from.x) * t, z: from.z + ((to?.z ?? 0) - from.z) * t }
-    space = spaceAround(at, space, surroundings)
-  }
-  return Math.max(space * SWING_SHARE, TIGHTEST_SWING)
-}
-
 /** Whether a unit is at a point, or beyond it on the line that leads there. */
 function hasPassed({ x, z }: Point, from: Point, point: Point): boolean {
   const [dx, dz] = [x - point.x, z - point.z]
@@ -475,19 +619,23 @@ function hasPassed({ x, z }: Point, from: Point, point: Point): boolean {
 }
 
 /** The speed at which a unit can turn from one line to the next without swinging out farther than it may. */
-function cornerSpeed(type: UnitType, top: number, from: Point, corner: Point, to: Point | undefined, swing: number): number {
+function cornerSpeed(type: UnitType, top: number, from: Point, corner: Point, to: Point | undefined): number {
   if (!to) return type.pivots ? 0 : top * TURNING_SPEED
   const turn = turnBetween(
     Math.atan2(corner.x - from.x, from.z - corner.z),
     Math.atan2(to.x - corner.x, corner.z - to.z),
   )
-  return turningSpeed(type, top, turn, swing)
+  // In a curve, there are many small turns, each with some distance to do it in.
+  const length = (Math.hypot(corner.x - from.x, corner.z - from.z) + Math.hypot(to.x - corner.x, to.z - corner.z)) / 2
+  return turningSpeed(type, top, turn, Math.min(length, FARTHEST_AIM))
 }
 
-function turningSpeed(type: UnitType, top: number, turn: number, swing: number): number {
+/** The speed at which a unit can turn this far within a distance, or else without swinging out too far. */
+function turningSpeed(type: UnitType, top: number, turn: number, distance: number): number {
   const slowest = type.pivots ? 0.5 : top * TURNING_SPEED
   // Turning at a steady speed makes a circle, and this is how far it leads off the line.
-  const radius = swing / Math.max(1 - Math.cos(turn), 1e-6)
+  const swinging = SWING / Math.max(1 - Math.cos(turn), 1e-6)
+  const radius = Math.max(swinging, distance / Math.max(Math.abs(turn), 1e-6))
   return Math.min(Math.max((radius * type.turnRate * Math.PI) / 180, slowest), top)
 }
 
@@ -496,6 +644,11 @@ function circle(unit: Pose, center: { x: number; z: number }): number {
   const toward = Math.atan2(center.x - unit.x, unit.z - center.z)
   const outside = (Math.hypot(center.x - unit.x, center.z - unit.z) - CIRCLE_RADIUS) / CIRCLE_RADIUS
   return toward + (Math.PI / 2) * (1 - Math.min(Math.max(outside, -0.5), 1))
+}
+
+/** Whether units that wait at one place are in the way of ones that want to get to the other. */
+function isSameCrowd(a: Intent, b: Intent): boolean {
+  return Math.hypot(a.x - b.x, a.z - b.z) < a.within + b.within + CROWD_SPACE
 }
 
 function isSamePlace(a: Intent, b: Intent): boolean {

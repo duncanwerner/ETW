@@ -14,6 +14,8 @@ export const GROUND_LASTS = 120
 export const CONTACT_LASTS = 30
 /** For this long, a rougher look that agrees doesn't replace what is known of a unit's integrity. */
 const INTEGRITY_LASTS = 10
+/** Least and most seconds between two sightings that tell the velocity of a unit. */
+const SIGHTINGS_APART = [0.3, 3] as const
 /** Units drop old contacts in turns, and it is the turn of each once in this many frames. */
 const FORGETTING_TURNS = 20
 
@@ -35,6 +37,14 @@ export interface Contact {
   type?: Fact<string>
   team?: Fact<string>
   integrity?: Fact<IntegrityRange>
+}
+
+/** A place that a unit decided to stay away from, because it went in circles there. */
+export interface Marker {
+  x: number
+  z: number
+  /** In meters. */
+  radius: number
 }
 
 /** What there is to see in each cell of the ground grid, as that stores it. */
@@ -74,6 +84,8 @@ export class LocalMap {
    * something that the owner of the map knows.
    */
   readonly contacts = new Map<number, Contact>()
+  /** Oldest first. Not something seen, so they don't fade, and they can be off the map. */
+  readonly markers: Marker[] = []
   /** The first column and row of the ground grid on the map. Can be off the world. */
   private originX: number
   private originZ: number
@@ -193,7 +205,7 @@ export class LocalMap {
     const known = this.contacts.get(id)
     this.contacts.set(id, {
       position: newer(known?.position, position, seenAt)!,
-      velocity: newer(known?.velocity, velocity, seenAt),
+      velocity: newer(known?.velocity, velocity ?? velocityBetween(known?.position, position, seenAt), seenAt),
       type: newer(known?.type, type, seenAt),
       team: newer(known?.team, team, seenAt),
       integrity: newerIntegrity(known?.integrity, integrity, seenAt),
@@ -266,6 +278,17 @@ function placeOf(column: number, row: number): number {
 function newer<T>(known: Fact<T> | undefined, value: T | undefined, seenAt: number): Fact<T> | undefined {
   if (value === undefined || (known && known.seenAt > seenAt)) return known
   return { value, seenAt }
+}
+
+/** The velocity of a unit that was seen twice, unless that is too close together or too far apart to tell. */
+function velocityBetween(
+  before: Fact<{ x: number; z: number }> | undefined,
+  { x, z }: { x: number; z: number },
+  seenAt: number,
+): { x: number; z: number } | undefined {
+  const time = before ? seenAt - before.seenAt : 0
+  if (!before || time < SIGHTINGS_APART[0] || time > SIGHTINGS_APART[1]) return undefined
+  return { x: (x - before.value.x) / time, z: (z - before.value.z) / time }
 }
 
 /** Like newer(), but keeps what is known more exactly for a while, if the new range fits it. */
