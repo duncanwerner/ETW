@@ -13,12 +13,15 @@ export interface ClockSettings {
   dayMinutes: number
 }
 
+/** Hours that pass in a second of game time. */
+const HOURS_PER_SECOND = 24 / (USUAL_DAY_MINUTES * 60)
+
 /** Keeps the time in the game, which only passes while playing. */
 export class GameClock {
   private settings: ClockSettings = { hour: 12, dayMinutes: USUAL_DAY_MINUTES }
   private currentState: ClockState = 'stopped'
-  /** Hours since midnight before the first day. */
-  private hours = this.settings.hour
+  /** The time of day when this game started. */
+  private begin = this.settings.hour
   private elapsed = 0
 
   get state(): ClockState {
@@ -32,7 +35,12 @@ export class GameClock {
 
   /** The time of day, from 0 up to 24. */
   get hour(): number {
-    return this.hours % 24
+    return this.hourAt(this.elapsed)
+  }
+
+  /** The time of day after some seconds of game time. Doesn't depend on the day length. */
+  hourAt(seconds: number): number {
+    return (this.begin + seconds * HOURS_PER_SECOND) % 24
   }
 
   /** The time of day when a game starts. */
@@ -42,13 +50,13 @@ export class GameClock {
 
   /** Counts from 1, and increases at midnight. */
   get day(): number {
-    return Math.floor(this.hours / 24) + 1
+    return Math.floor((this.begin + this.elapsed * HOURS_PER_SECOND) / 24) + 1
   }
 
   /** During a game, the day length applies at once and the hour to the next game. */
   configure(settings: ClockSettings): void {
     this.settings = { ...settings }
-    if (this.currentState === 'stopped') this.hours = settings.hour
+    if (this.currentState === 'stopped') this.begin = settings.hour
   }
 
   /** Starts a game, or continues a paused one. */
@@ -64,7 +72,7 @@ export class GameClock {
   stop(): void {
     this.currentState = 'stopped'
     this.elapsed = 0
-    this.hours = this.settings.hour
+    this.begin = this.settings.hour
   }
 
   /**
@@ -74,7 +82,6 @@ export class GameClock {
    */
   advance(seconds: number): number {
     if (this.currentState !== 'playing') return 0
-    this.hours += (seconds * 24) / (this.settings.dayMinutes * 60)
     const passed = (seconds * USUAL_DAY_MINUTES) / this.settings.dayMinutes
     this.elapsed += passed
     return passed

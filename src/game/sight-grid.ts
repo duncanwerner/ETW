@@ -2,6 +2,7 @@ import type { EntityStore } from '../world/entities.ts'
 import { entityType } from '../world/entity-types.ts'
 import { CELL_SIZE, type GroundGrid } from '../world/ground-grid.ts'
 import { SEA_LEVEL, type Heightmap, type Region } from '../world/heightmap.ts'
+import { createRandom } from '../world/noise.ts'
 import type { PathMap } from '../world/paths.ts'
 import { unitType } from '../world/unit-types.ts'
 import type { UnitStore } from '../world/units.ts'
@@ -32,6 +33,8 @@ export class SightGrid {
   readonly lit: Uint8Array<ArrayBuffer>
   /** The light of the sky, as a share of daylight. */
   light = 1
+  /** Makes the sensors of units turn out of step with each other, unless it is 0. */
+  sweepSeed = 0
   /** Increases with every update. */
   revision = 0
 
@@ -57,6 +60,11 @@ export class SightGrid {
     this.paved = new Uint8Array(count)
     this.lit = new Uint8Array(count)
     this.update({ x0: 0, z0: 0, x1: this.cellsX - 1, z1: this.cellsZ - 1 })
+  }
+
+  /** How far ahead the sensors of a unit are in their sweeps, in seconds. */
+  sweepAhead(id: number): number {
+    return this.sweepSeed && createRandom(this.sweepSeed ^ Math.imul(id, 0x9e3779b1))() * 60
   }
 
   /** The cell at a position in meters, or -1 if it is off the map. */

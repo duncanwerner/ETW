@@ -145,8 +145,6 @@ export class Movement {
   private readonly decide: Strategy
   private readonly onCollision: (collision: Collision) => void
   private readonly drives = new Map<number, Drive>()
-  /** Game time that hasn't been stepped through yet. Always less than a step. */
-  private due = 0
   /** Units that need a route, in the order that they asked. */
   private readonly waiting = new Set<number>()
   /** The same for those that have one, and only look for a better one. They come last. */
@@ -165,24 +163,10 @@ export class Movement {
     this.onCollision = onCollision
   }
 
-  /**
-   * Call every frame with the seconds of game time that passed, and those since
-   * the start. A unit that the player holds stays where it is.
-   */
-  update(seconds: number, now: number, held?: number): void {
-    this.due += seconds
-    // Sums of fractions are slightly off.
-    while (this.due >= STEP - 1e-9) {
-      this.due = Math.max(this.due - STEP, 0)
-      this.step(now - this.due, held)
-    }
-  }
-
-  /** Where to draw a unit, which is in between steps. */
-  poseOf(id: number, unit: Readonly<Unit>): Pose {
+  /** Where a unit is at a share of the way from the step before the last one to the last. */
+  poseOf(id: number, unit: Readonly<Unit>, t: number): Pose {
     const before = this.drives.get(id)?.before
     if (!before) return unit
-    const t = this.due / STEP
     return {
       x: before.x + (unit.x - before.x) * t,
       z: before.z + (unit.z - before.z) * t,
@@ -206,7 +190,11 @@ export class Movement {
     return drive?.arrival ? undefined : drive?.plan?.points
   }
 
-  private step(now: number, held: number | undefined): void {
+  /**
+   * Call every STEP seconds of game time, with those since the start. A unit that
+   * the player holds stays where it is.
+   */
+  step(now: number, held?: number): void {
     const { units } = this.grid
     for (const id of this.drives.keys()) if (!units.get(id)) this.drives.delete(id)
     this.shout(now)

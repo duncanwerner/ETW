@@ -251,7 +251,7 @@ export class LocalMaps {
     return map
   }
 
-  /** Call every frame with the seconds of game time since the start. */
+  /** Call every tick with the seconds of game time since the start. */
   update(now: number): void {
     this.turn = (this.turn + 1) % FORGETTING_TURNS
     for (const [id, map] of this.maps) {

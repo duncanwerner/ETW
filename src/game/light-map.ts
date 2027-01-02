@@ -6,7 +6,7 @@ import type { Unit } from '../world/units.ts'
 import { observerFor, sweep } from './sight.ts'
 import type { SightGrid } from './sight-grid.ts'
 
-/** Most lamps to work out in one frame, when many change at once. */
+/** Most lamps to work out in one update, when many change at once. */
 const MAX_LAMPS = 10
 /** Lamps make no difference when it is brighter than this. */
 const BRIGHT = 0.95
@@ -40,8 +40,8 @@ export class LightMap {
     this.sums = new Uint32Array(grid.lit.length)
   }
 
-  /** Call every frame, after the grid is up to date. */
-  update(): void {
+  /** Call often, after the grid is up to date. */
+  update(most = MAX_LAMPS): void {
     const { grid, lamps } = this
     const { units } = grid
     const isDark = grid.light < BRIGHT
@@ -50,7 +50,7 @@ export class LightMap {
       if (!isDark || !unit?.lamp) this.remove(id)
     }
     if (!isDark) return
-    let left = MAX_LAMPS
+    let left = most
     for (const [id, unit] of units.entries()) {
       if (!unit.lamp) continue
       const lit = lamps.get(id)

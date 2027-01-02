@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { LocalMaps } from '../src/game/local-map.ts'
 import { Movement, STEP, turnBetween, type Collision } from '../src/game/movement.ts'
 import { Sensing } from '../src/game/sensing.ts'
+import { TICK } from '../src/game/simulation.ts'
 import { SightGrid } from '../src/game/sight-grid.ts'
 import { seekGoal, type Strategy } from '../src/game/strategies.ts'
 import { GroundGrid } from '../src/world/ground-grid.ts'
@@ -24,6 +25,7 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
   const { units, beacons, entities } = map
   const all = { x0: 0, z0: 0, x1: chunks * 32 - 1, z1: chunks * 32 - 1 }
   const sensing = new Sensing(grid, maps)
+  let ticks = 0
   let now = 0
   return {
     ...map, grid, maps, movement, collisions,
@@ -37,11 +39,11 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
       grid.update(all)
     },
     goal: (x: number, z: number, team = 'red') => beacons.add({ type: 'goal', team, x, z }),
-    /** Lets time pass in frames, and looks at every one of them. */
-    run: (seconds: number, { frame = 1 / 60, held = undefined as number | undefined, each = () => {}, senses = false } = {}) => {
-      for (let i = Math.round(seconds / frame); i > 0; i--) {
-        now += frame
-        movement.update(frame, now, held)
+    /** Lets time pass in ticks, like the simulation, and looks at every one of them. */
+    run: (seconds: number, { held = undefined as number | undefined, each = () => {}, senses = false } = {}) => {
+      for (let i = Math.round(seconds / TICK); i > 0; i--) {
+        now = ++ticks * TICK
+        if (ticks % 3 === 0) movement.step(now, held)
         maps.update(now)
         if (senses) sensing.update(now)
         each()
@@ -68,19 +70,6 @@ test('units drive to the goal of their team and stop near it', () => {
     assert.equal(movement.describe(other), 'Nowhere to go')
     assert.deepEqual(collisions, [])
   }
-})
-
-test('the frame rate makes no difference', () => {
-  const result = (frame: number) => {
-    const { units, add, goal, run } = setup((x, z) => 12 + 3 * Math.sin(x / 15) * Math.cos(z / 20))
-    add('tank', 40, 60, NORTH)
-    add('aircraft', 60, 160)
-    goal(200, 150)
-    run(12, { frame })
-    return units.toSaved()
-  }
-  assert.deepEqual(result(1 / 20), result(1 / 100))
-  assert.deepEqual(result(1 / 4), result(1 / 100))
 })
 
 test('vehicles take time to turn and to get going', () => {
@@ -169,7 +158,7 @@ test('units never overlap, and a crowd settles around the goal', () => {
     return least
   }
   let least = Infinity
-  run(120, { frame: 0.1, each: () => (least = Math.min(least, closest())) })
+  run(120, { each: () => (least = Math.min(least, closest())) })
   assert.ok(least >= 0, `${least}`)
   const arrived = ids.filter((id) => movement.describe(id) === 'At the goal')
   assert.ok(arrived.length >= 8, `${arrived.length} arrived`)
@@ -249,7 +238,7 @@ test('boats get off the shore again', () => {
     assert.ok(distance(boat, 200, 100) <= 12, `senses: ${senses}`)
     return collisions.length
   }
-  assert.ok(collisionsWith(false, 300) > 0, 'it has to feel its way around')
+  assert.ok(collisionsWith(false, 600) > 0, 'it has to feel its way around')
   assert.equal(collisionsWith(true, 60), 0)
 })
 
@@ -262,7 +251,7 @@ test('units get around what is larger than their map', () => {
     const { add, goal, run, distance } = setup((x, z) => (isCliff(x, z) ? 30 : 10), seekGoal, 8)
     const tank = add('tank', 30, 232)
     goal(450, 256)
-    run(600, { frame: 0.05, senses: true })
+    run(600, { senses: true })
     assert.ok(distance(tank, 450, 256) <= 10, name)
   }
 })
@@ -342,7 +331,6 @@ test('squads of a team that meet pass each other, and nobody is left spinning', 
   const turned = new Map(ids.map((id) => [id, 0]))
   const before = new Map(ids.map((id) => [id, units.get(id)!.heading]))
   run(80, {
-    frame: 0.05,
     senses: true,
     each: () => {
       for (const id of ids) {

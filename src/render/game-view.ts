@@ -2,28 +2,18 @@ import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
 import { Selection, type Selected, type SelectedId } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
-import { Craters } from '../game/craters.ts'
-import { explode } from '../game/explosions.ts'
-import { Fires } from '../game/fires.ts'
 import { GameClock } from '../game/game-clock.ts'
-import { LightMap } from '../game/light-map.ts'
-import { LocalMaps, type LocalMap } from '../game/local-map.ts'
-import { Movement } from '../game/movement.ts'
-import { Sensing } from '../game/sensing.ts'
-import { SightGrid } from '../game/sight-grid.ts'
-import { seekGoal } from '../game/strategies.ts'
+import type { LocalMap } from '../game/local-map.ts'
+import { Simulation, type MapChange } from '../game/simulation.ts'
 import { beaconsKnownTo, type BeaconStore, type KnownBeacon } from '../world/beacons.ts'
 import type { EntityStore } from '../world/entities.ts'
-import { CELL_SIZE, GroundGrid } from '../world/ground-grid.ts'
-import { SQUARE_SIZE } from '../world/ground-layer.ts'
+import { CELL_SIZE } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
-import type { PathMap } from '../world/paths.ts'
 import type { PlacementProblem } from '../world/unit-placement.ts'
 import { unitType } from '../world/unit-types.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
 import { raycastGround } from '../world/raycast.ts'
-import { lightAt, skyBrightness } from '../world/sun.ts'
-import { ScorchMap } from '../world/scorch.ts'
+import { skyBrightness } from '../world/sun.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { BeaconRenderer } from './beacon-renderer.ts'
 import { Daylight } from './daylight.ts'
@@ -81,6 +71,10 @@ const STATS_INTERVAL_MS = 500
 /** Clicking the ground this close to an entity selects it, in meters. Helps with thin trunks. */
 const PICK_DISTANCE = 3
 
+function randomSeed(): number {
+  return Math.floor(Math.random() * 2 ** 32)
+}
+
 /** Owns the three.js scene and frame loop for one canvas. */
 export class GameView {
   readonly editor: TerrainEditor
@@ -97,25 +91,15 @@ export class GameView {
   private readonly onStats: GameViewEvents['onStats']
   private readonly onFrame: GameViewEvents['onFrame']
   private heightTexture: THREE.DataTexture | undefined
-  /** Burnt ground. It isn't part of the map, so each game starts without any. */
-  private scorch: ScorchMap | undefined
+  private simulation: Simulation | undefined
   private scorchTexture: THREE.DataTexture | undefined
-  private paths: PathMap | undefined
   private pathTexture: THREE.DataTexture | undefined
-  private ground: GroundGrid | undefined
   private readonly groundOverlay = new GroundOverlay()
   private entities: EntityStore | undefined
   private units: UnitStore | undefined
   private beacons: BeaconStore | undefined
   private beaconRenderer: BeaconRenderer | undefined
-  private localMaps: LocalMaps | undefined
-  private sight: SightGrid | undefined
-  private sensing: Sensing | undefined
-  private movement: Movement | undefined
-  private lights: LightMap | undefined
   private unitRenderer: UnitRenderer | undefined
-  private fires: Fires | undefined
-  private craters: Craters | undefined
   private entityRenderer: EntityRenderer | undefined
   private readonly effectsRenderer = new EffectsRenderer()
   private readonly selectionRing = new SelectionRing()
@@ -154,6 +138,7 @@ export class GameView {
       onRamp: events.onRamp,
       onPlacement: events.onPlacement,
       onExplode: this.explode,
+      onIgnite: (radius, from, to) => this.simulation?.ignite(radius, from, to),
     })
     this.selection = new Selection(canvas, this.rtsCamera.camera, {
       pick: this.pick,
@@ -172,19 +157,28 @@ export class GameView {
     this.renderer.setAnimationLoop(this.frame)
   }
 
+  /** What was random in the current game follows from this. */
+  get seed(): number | undefined {
+    return this.simulation?.seed
+  }
+
   get cameraState(): CameraState {
     return this.rtsCamera.state
   }
 
-  /** Shows a map, from the given camera position or else its center. */
-  setMap(map: GameMap, camera?: CameraState): void {
+  /**
+   * Shows a map, from the given camera position or else its center. A game on it
+   * is the same each time for the same seed, if the player does the same.
+   */
+  setMap(map: GameMap, camera?: CameraState, seed = randomSeed()): void {
     this.removeMap()
     const { heightmap, entities, paths, units, beacons, hemisphere = DEFAULT_HEMISPHERE } = map
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
-    this.ground = new GroundGrid(heightmap)
-    this.sight = new SightGrid({ ...map, ground: this.ground })
-    this.groundOverlay.setMap(this.ground, this.sight)
+    const simulation = new Simulation(map, seed, this.onMapChange)
+    const { ground, scorch } = simulation
+    this.simulation = simulation
+    this.groundOverlay.setMap(ground, simulation.sight)
     // Everything so far is about to be drawn anyway.
     entities.takeChanges()
     units.takeChanges()
@@ -193,17 +187,9 @@ export class GameView {
     this.entities = entities
     this.units = units
     this.beacons = beacons
-    this.localMaps = new LocalMaps(units)
-    this.lights = new LightMap(this.sight)
-    this.movement = new Movement({ grid: this.sight, beacons, maps: this.localMaps }, seekGoal)
-    this.sensing = new Sensing(this.sight, this.localMaps)
-    this.craters = new Craters(heightmap)
-    this.scorch = new ScorchMap(heightmap)
-    this.scorchTexture = createSmoothTexture(this.scorch.amounts, this.scorch.columns, this.scorch.rows)
-    this.paths = paths
+    this.scorchTexture = createSmoothTexture(scorch.amounts, scorch.columns, scorch.rows)
     this.pathTexture = createSmoothTexture(paths.amounts, paths.columns, paths.rows)
     paths.takeChanges() // The new texture has them already.
-    this.fires = new Fires({ entities, scorch: this.scorch })
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.unitRenderer = new UnitRenderer(heightmap, units)
     this.beaconRenderer = new BeaconRenderer(heightmap, beacons)
@@ -219,7 +205,7 @@ export class GameView {
     this.terrain.showContours = this.showContours
     this.scene.add(this.terrain.mesh, this.sea.mesh, this.entityRenderer.group, this.unitRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
-    this.editor.setMap({ ...map, ground: this.ground })
+    this.editor.setMap({ ...map, ground })
     this.selection.setMap(map)
   }
 
@@ -235,15 +221,16 @@ export class GameView {
   /** What a unit believes about its surroundings, or undefined if there is no such unit. */
   localMapOf(id: number): LocalMapState | undefined {
     const unit = this.units?.get(id)
-    const map = this.localMaps?.of(id)
-    if (!unit || !map || !this.beacons) return undefined
+    const { simulation } = this
+    const map = simulation?.maps.of(id)
+    if (!unit || !simulation || !map || !this.beacons) return undefined
     return {
       unit, map,
       beacons: beaconsKnownTo(this.beacons, unit),
-      now: this.clock.seconds,
+      now: simulation.now,
       yaw: this.rtsCamera.state.yaw,
-      activity: this.movement?.describe(id),
-      route: this.movement?.routeOf(id),
+      activity: simulation.movement.describe(id),
+      route: simulation.movement.routeOf(id),
     }
   }
 
@@ -293,24 +280,15 @@ export class GameView {
     this.entityRenderer = undefined
     this.entities = undefined
     this.units = undefined
-    this.localMaps = undefined
-    this.sight = undefined
-    this.sensing = undefined
-    this.lights = undefined
-    this.movement = undefined
+    this.simulation = undefined
     this.unitRenderer = undefined
     this.beacons = undefined
     this.beaconRenderer = undefined
-    this.fires = undefined
-    this.ground = undefined
     this.heightmap = undefined
     this.terrain = undefined
     this.sea = undefined
     this.heightTexture = undefined
-    this.craters = undefined
-    this.scorch = undefined
     this.scorchTexture = undefined
-    this.paths = undefined
     this.pathTexture = undefined
   }
 
@@ -324,26 +302,18 @@ export class GameView {
     this.rtsCamera.update(dt)
     this.editor.update(dt)
     const gameSeconds = this.clock.advance(dt)
-    this.fires?.update(gameSeconds)
     const held = this.editor.adjusting
-    this.movement?.update(gameSeconds, this.clock.seconds, held?.kind === 'unit' ? held.id : undefined)
+    const { simulation } = this
+    if (this.clock.state === 'playing') {
+      simulation?.update(gameSeconds, this.hourAt, held?.kind === 'unit' ? held.id : undefined)
+    } else simulation?.idle(this.hourAt)
     this.updateLight()
-    for (const region of this.scorch?.takeChanges() ?? []) {
+    for (const region of simulation?.scorch.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
     }
-    for (const region of this.paths?.takeChanges() ?? []) {
-      updateGridTexture(this.pathTexture!, region)
-      // Two squares of the layer along each side of a cell.
-      const cell = (square: number) => Math.floor((square * SQUARE_SIZE) / CELL_SIZE)
-      this.sight?.update({ x0: cell(region.x0), z0: cell(region.z0), x1: cell(region.x1), z1: cell(region.z1) })
-    }
-    this.updateEntities()
-    if (this.lights) {
-      this.lights.update()
-      this.groundOverlay.lampLight.update(this.lights, skyBrightness(this.shownHour))
-    }
-    this.localMaps?.update(this.clock.seconds)
-    this.sensing?.update(this.clock.seconds)
+    this.entityRenderer?.update(this.rtsCamera.camera, this.sunShadow.camera)
+    this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing', this.rtsCamera.camera.position)
+    if (simulation) this.groundOverlay.lampLight.update(simulation.lights, skyBrightness(this.shownHour))
     this.effectsRenderer.group.visible = this.clock.state !== 'stopped'
     this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
     this.updateSelection()
@@ -361,12 +331,14 @@ export class GameView {
 
   /** The time of day that the sky shows, which is also what units see by. */
   private get shownHour(): number {
-    return this.sunLocked ? this.clock.startHour : this.clock.hour
+    return this.hourAt(this.clock.seconds)
   }
+
+  private hourAt = (seconds: number): number =>
+    this.sunLocked ? this.clock.startHour : this.clock.hourAt(seconds)
 
   private updateLight(): void {
     this.daylight.setHour(this.shownHour, this.hemisphere)
-    if (this.sight) this.sight.light = lightAt(this.shownHour)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera
@@ -375,22 +347,19 @@ export class GameView {
   }
 
   private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {
-    const { entities, units, scorch, craters } = this
-    if (!entities || !units || !scorch || !craters) return
+    const { simulation } = this
+    if (!simulation) return
     // First, to start from the ground as it was.
     this.effectsRenderer.explode(x, z, radius)
-    const changed = explode({ entities, units, scorch, craters }, { x, z }, radius)
+    const changed = simulation.explode({ x, z }, radius)
     if (changed) this.updateGround(changed)
   }
 
   /** Brings everything up to date with height samples that changed. */
   private updateGround = (region: Region): void => {
     if (this.heightTexture) updateGridTexture(this.heightTexture, region)
-    const cells = this.ground?.update(region)
-    if (cells) {
-      this.groundOverlay.updateGround(cells)
-      this.sight?.update(cells)
-    }
+    const cells = this.simulation?.updateGround(region)
+    if (cells) this.groundOverlay.updateGround(cells)
     // Samples are 1m apart, so the region is also an area in meters.
     this.entityRenderer?.invalidate(region)
     this.unitRenderer?.invalidate()
@@ -435,21 +404,21 @@ export class GameView {
     this.selection.update()
     const { current } = this.selection
     // Sensors also turn without a game, to show how they will.
-    const time = this.clock.state === 'stopped' ? performance.now() / 1000 : this.clock.seconds
+    const time = this.clock.state === 'stopped' ? performance.now() / 1000 : this.simulation?.now ?? 0
     const shown = this.sensorView && current?.kind === 'unit' ? current.id : undefined
-    this.groundOverlay.sensorView.update(shown, time, this.lights?.revision ?? 0)
+    this.groundOverlay.sensorView.update(shown, time, this.simulation?.lights.revision ?? 0)
     const reach = current && this.reachOf(current)
     if (!current || !reach || !this.heightmap) this.selectionRing.hide()
     else {
       const at = current.kind === 'unit' ? this.poseOf(current.id, current) : current
       this.selectionRing.show(this.heightmap, at, reach, this.rtsCamera.camera)
     }
-    const route = current?.kind === 'unit' ? this.movement?.routeOf(current.id) : undefined
+    const route = current?.kind === 'unit' ? this.simulation?.movement.routeOf(current.id) : undefined
     if (!route || current?.kind !== 'unit' || !this.heightmap) this.routeLine.hide()
     else this.routeLine.show(this.heightmap, [this.poseOf(current.id, current), ...route], this.rtsCamera.camera)
   }
 
-  private poseOf: PoseOf = (id, unit) => this.movement?.poseOf(id, unit) ?? unit
+  private poseOf: PoseOf = (id, unit) => this.simulation?.poseOf(id, unit) ?? unit
 
   /** Radius of the ring around something selected, or undefined while its model is loading. */
   private reachOf(selected: Selected): number | undefined {
@@ -459,25 +428,20 @@ export class GameView {
     return box ? Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) * selected.scale : undefined
   }
 
-  private updateEntities(): void {
-    const cells = this.entities?.takeChanges()
-    if (cells) {
-      this.groundOverlay.updateBlocked(cells)
-      this.sight?.update(cells)
-      this.entityRenderer?.invalidate({
-        x0: cells.x0 * CELL_SIZE,
-        z0: cells.z0 * CELL_SIZE,
-        x1: (cells.x1 + 1) * CELL_SIZE,
-        z1: (cells.z1 + 1) * CELL_SIZE,
-      })
+  /** Shows what the simulation found to be changed. */
+  private onMapChange = (what: MapChange, region: Region): void => {
+    if (what === 'paths') {
+      if (this.pathTexture) updateGridTexture(this.pathTexture, region)
+      return
     }
-    this.entityRenderer?.update(this.rtsCamera.camera, this.sunShadow.camera)
-    const towers = this.units?.takeChanges()
-    if (towers) {
-      this.groundOverlay.updateBlocked(towers)
-      this.sight?.update(towers)
-    }
-    this.unitRenderer?.update(this.poseOf, this.clock.state === 'playing', this.rtsCamera.camera.position)
+    this.groundOverlay.updateBlocked(region)
+    if (what === 'towers') return
+    this.entityRenderer?.invalidate({
+      x0: region.x0 * CELL_SIZE,
+      z0: region.z0 * CELL_SIZE,
+      x1: (region.x1 + 1) * CELL_SIZE,
+      z1: (region.z1 + 1) * CELL_SIZE,
+    })
   }
 
   private reportStats(now: number): void {

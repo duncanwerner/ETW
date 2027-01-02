@@ -1,6 +1,6 @@
 /** Smooth 2D value noise in [-1, 1], repeating every 256 cells. */
 export function createNoise(seed: number): (x: number, y: number) => number {
-  const random = mulberry32(seed)
+  const random = createRandom(seed)
   const perm = new Uint8Array(512)
   for (let i = 0; i < 256; i++) perm[i] = i
   for (let i = 255; i > 0; i--) {
@@ -34,7 +34,8 @@ function fade(t: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10)
 }
 
-function mulberry32(seed: number): () => number {
+/** Numbers from 0 up to 1 that look random, and are always the same for a seed. */
+export function createRandom(seed: number): () => number {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)

@@ -47,7 +47,8 @@ export function observerFor(
   const type = unitType(unit.type)
   const { x, z, heading } = unit
   const base = unitHeight(type, grid.heightmap, x, z)
-  const beams = type.sensors.map((sensor) => beamOf(sensor, heading, from, to, grid.light))
+  const ahead = grid.sweepAhead(id)
+  const beams = type.sensors.map((sensor) => beamOf(sensor, heading, from + ahead, to + ahead, grid.light))
   return {
     id, x, z, beams,
     eye: base + type.eyeHeight,

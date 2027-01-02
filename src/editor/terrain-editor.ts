@@ -1,7 +1,5 @@
 import * as THREE from 'three'
 import { BrushOutline } from '../render/brush-outline.ts'
-import { igniteAlong } from '../game/fires.ts'
-import type { EntityStore } from '../world/entities.ts'
 import type { GroundGrid } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
@@ -63,6 +61,7 @@ export interface EditorEvents {
   onPlacement: (problem: PlacementProblem | undefined) => void
   /** The explode tool was used at a place, with a radius in meters. */
   onExplode: (at: Point, radius: number) => void
+  onIgnite: (radius: number, from: Point, to: Point) => void
 }
 
 /** A stroke in progress, whichever tool it is for. */
@@ -92,7 +91,6 @@ export class TerrainEditor {
   private readonly raycaster = new THREE.Raycaster()
   private readonly lastView = new THREE.Matrix4()
   private heightmap: Heightmap | undefined
-  private entities: EntityStore | undefined
   private history = new History()
   /** Undo histories by map, so that they survive playing on a copy of it. */
   private readonly histories = new WeakMap<Heightmap, History>()
@@ -148,7 +146,6 @@ export class TerrainEditor {
   /** Switches to another map. Returning to an earlier one brings back its undo history. */
   setMap(map: GameMap & { ground: GroundGrid }): void {
     this.heightmap = map.heightmap
-    this.entities = map.entities
     this.history = this.histories.get(map.heightmap) ?? new History()
     this.histories.set(map.heightmap, this.history)
     this.sculptor = new Sculptor(map.heightmap, this.history)
@@ -394,12 +391,10 @@ export class TerrainEditor {
   }
 
   /** Can't be undone, unlike other tools. It is part of the game, not of editing. */
-  private startIgniting(radius: number): Stroke | undefined {
-    const { entities } = this
-    if (!entities) return undefined
+  private startIgniting(radius: number): Stroke {
     return {
       paint: (from, to) => {
-        igniteAlong(entities, radius, from, to)
+        this.notify.onIgnite(radius, from, to)
         return undefined
       },
       end: () => {},

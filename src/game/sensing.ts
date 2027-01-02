@@ -7,12 +7,12 @@ import type { SightGrid } from './sight-grid.ts'
 
 /** Seconds of game time in which every unit looks around once. */
 export const LOOK_INTERVAL = 0.5
-/** Most units that look around in one frame. With more, or short days, they do it less often. */
+/** Most units that look around in one tick. With more, they do it less often. */
 const MAX_TURNS = 20
 
 /**
  * Fills in the maps of units with what their sensors find out. Units take turns,
- * to spread the work over frames. In each round every unit goes over the ground
+ * to spread the work over ticks. In each round every unit goes over the ground
  * around it once, and every pair of units is checked once for both. Sensors can
  * turn far in between, so each look covers all that they passed since the last.
  */
@@ -23,19 +23,25 @@ export class Sensing {
   /** The units of this round, and whose turn it is. */
   private round: number[] = []
   private next = 0
-  /** Turns that are due. Fractions add up over frames. */
-  private due = 1
+  /** Turns that are due. Fractions add up over ticks. */
+  private due: number
   private lastUpdate = 0
+  /** What units are sorted by in each round. Stays the same, so that a round has passed between two turns. */
+  private readonly places = new Map<number, number>()
+  private readonly random: () => number
   /** When each unit had its last turn and the one before. */
   private readonly turns = new Map<number, { last: number; before: number }>()
 
-  constructor(grid: SightGrid, maps: LocalMaps) {
+  /** What is random is when units take their turns. */
+  constructor(grid: SightGrid, maps: LocalMaps, random: () => number = () => 0) {
+    this.random = random
+    this.due = 1 - random()
     this.grid = grid
     this.units = grid.units
     this.maps = maps
   }
 
-  /** Call every frame with the seconds of game time since the start. */
+  /** Call every tick with the seconds of game time since the start. */
   update(now: number): void {
     if (now <= this.lastUpdate) return
     this.due += ((now - this.lastUpdate) / LOOK_INTERVAL) * this.units.count
@@ -52,7 +58,10 @@ export class Sensing {
   }
 
   private startRound(): void {
-    this.round = Array.from(this.units.entries(), ([id]) => id)
+    const { places } = this
+    for (const id of places.keys()) if (!this.units.get(id)) places.delete(id)
+    for (const [id] of this.units.entries()) if (!places.has(id)) places.set(id, this.random())
+    this.round = [...places.keys()].sort((a, b) => places.get(a)! - places.get(b)!)
     this.next = 0
     for (const id of this.turns.keys()) if (!this.units.get(id)) this.turns.delete(id)
   }

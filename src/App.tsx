@@ -89,6 +89,8 @@ function App() {
     const current = selected()
     return current?.kind === 'beacon' ? current : undefined
   }
+  /** Of the last game, to play the same one again. */
+  const [lastSeed, setLastSeed] = createSignal<number>()
   const inGame = () => clockState() !== 'stopped'
   // These follow the view every frame, unlike the settings above.
   const [hour, setHour] = createSignal(settings.time.hour)
@@ -131,11 +133,12 @@ function App() {
     autosave()
   }
 
-  const play = () => {
+  const play = (seed?: number) => {
     if (!view || !current) return
     if (view.clock.state === 'stopped') {
       if (view.editor.isEditing) return
-      view.setMap(copyMap(current), view.cameraState)
+      view.setMap(copyMap(current), view.cameraState, seed)
+      setLastSeed(view.seed)
       showHistory()
     }
     view.clock.play()
@@ -433,7 +436,9 @@ function App() {
         ready={map() !== undefined}
         day={day()}
         hour={hour()}
-        onPlay={play}
+        onPlay={() => play()}
+        seed={lastSeed()}
+        onReplay={() => play(lastSeed())}
         onPause={pause}
         dayMinutes={time().dayMinutes}
         onStop={stop}

@@ -12,7 +12,10 @@ export function PlayControls(props: {
   hour: number
   /** Real minutes that a full day and night take. */
   dayMinutes: number
+  /** Of the last game, if there was one. */
+  seed: number | undefined
   onPlay: () => void
+  onReplay: () => void
   onPause: () => void
   onStop: () => void
   onDayMinutes: (minutes: number) => void
@@ -38,6 +41,14 @@ export function PlayControls(props: {
         </button>
         <button type="button" disabled={props.state === 'stopped'} onClick={() => props.onStop()}>
           Stop
+        </button>
+        <button
+          type="button"
+          disabled={!props.ready || props.state !== 'stopped' || props.seed === undefined}
+          title={`Plays the last game again${props.seed === undefined ? '' : ` (seed ${props.seed})`}. It goes the same way until you do something different.`}
+          onClick={() => props.onReplay()}
+        >
+          Replay
         </button>
         <output>
           Day {props.day}, {formatHour(props.hour)}

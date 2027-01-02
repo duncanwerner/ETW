@@ -32,7 +32,8 @@ whole game, so fires burn faster when days are shorter. Lock sun keeps the light
 start while time passes.
 
 The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
-and returns to the map as it was. The Ignite and Explode tools are only there during a game.
+and returns to the map as it was. Each game goes differently, and Replay plays the last one again: it goes
+the same way until you do something different. The Ignite and Explode tools are only there during a game.
 
 During a game, units make their way to the nearest goal beacon of their team, and stop near it. Select
 one to see what it knows, what it is doing and the route it plans, as a yellow line. Red circles on its
@@ -228,6 +229,11 @@ Conventions and decisions:
   `entity-renderer.ts` draws all other entities in batches, including charred trees.
 - Anything that happens in a game runs on the seconds that the game clock returns, not on real time,
   so that pausing and the day length apply to it.
+- `src/game/simulation.ts` runs a game in ticks of 1/60 of a second of game time, whatever the frame rate.
+  The same map, seed and actions of the player at the same ticks give exactly the same game. So nothing
+  that affects a game may depend on frames, real time or `Math.random`, and the player's tools have to go
+  through the simulation for anything random. The seed also decides where sensors point at first and
+  when units take their turns to look, which is why games differ. Actions aren't recorded yet.
 - Flames and smoke in the game come from `kits/`, like in the effects lab, so the production build
   shows trees charring without them.
 - Burning trees take their flame positions from the surface of their model, so new models need no
