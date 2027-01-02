@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import dracoScript from 'three/addons/libs/draco/gltf/draco_wasm_wrapper.js?url'
+import dracoWasm from 'three/addons/libs/draco/gltf/draco_decoder.wasm?url'
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Asset } from './catalog.ts'
 
@@ -29,10 +32,20 @@ function shareImages(material: THREE.Material): void {
   }
 }
 
-const loader = new GLTFLoader()
+const draco = new DRACOLoader()
+draco.setDecoderPath({ js: dracoScript, wasm: dracoWasm })
+const loader = new GLTFLoader().setDRACOLoader(draco)
 const models = new Map<string, Promise<Model>>()
 
+/**
+ * A .glb file holds its own textures, which can take hundreds of megabytes once
+ * loaded. Those models are loaded anew for each use, and freed after it.
+ */
+const isSelfContained = (asset: Asset) => asset.path.endsWith('.glb')
+
+/** Loads a model. Call releaseModel when done with it. */
 export function loadModel(asset: Asset): Promise<Model> {
+  if (isSelfContained(asset)) return load(asset)
   let model = models.get(asset.path)
   if (!model) {
     model = load(asset)
@@ -41,8 +54,26 @@ export function loadModel(asset: Asset): Promise<Model> {
   return model
 }
 
+/** Frees the memory of a model, unless it is kept for later. */
+export function releaseModel(asset: Asset, model: Model): void {
+  if (!isSelfContained(asset)) return
+  model.object.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return
+    object.geometry.dispose()
+    for (const material of [object.material].flat() as THREE.Material[]) {
+      for (const value of Object.values(material)) {
+        if (!(value instanceof THREE.Texture)) continue
+        value.dispose()
+        if (value.image instanceof ImageBitmap) value.image.close()
+      }
+      material.dispose()
+    }
+  })
+}
+
 async function load(asset: Asset): Promise<Model> {
   const { scene, animations } = await loader.loadAsync(asset.url)
+  if (isSelfContained(asset)) THREE.Cache.remove(`file:${asset.url}`)
   const materials = new Set<THREE.Material>()
   let triangles = 0
   let meshes = 0
@@ -56,9 +87,7 @@ async function load(asset: Asset): Promise<Model> {
     triangles += (geometry.index ?? geometry.getAttribute('position')).count / 3
     for (const material of [object.material].flat()) {
       materials.add(material)
-      shareImages(material)
-      // The Nature Kit marks everything as metal, which would look nearly black.
-      if (material instanceof THREE.MeshStandardMaterial) material.metalness = 0
+      if (!isSelfContained(asset)) shareImages(material)
     }
   })
   const box = new THREE.Box3().setFromObject(scene)
@@ -101,13 +130,29 @@ export function frameModel(camera: THREE.PerspectiveCamera, { sphere }: Model): 
 
 const THUMBNAIL_SIZE = 256
 const thumbnails = new Map<string, Promise<string>>()
+/** Settles when the large models asked for so far are done. */
+let queue: Promise<unknown> = Promise.resolve()
 let studio: { renderer: THREE.WebGLRenderer; scene: THREE.Scene } | undefined
 
 /** Renders a picture of a model and returns its URL. */
 export function renderThumbnail(asset: Asset): Promise<string> {
   let thumbnail = thumbnails.get(asset.path)
   if (!thumbnail) {
-    thumbnail = loadModel(asset).then(takePicture)
+    const render = async () => {
+      const model = await loadModel(asset)
+      try {
+        return await takePicture(model)
+      } finally {
+        releaseModel(asset, model)
+      }
+    }
+    if (isSelfContained(asset)) {
+      // One at a time, to never have many of them in memory.
+      thumbnail = queue.then(render)
+      queue = thumbnail.catch(() => {})
+    } else {
+      thumbnail = render()
+    }
     thumbnails.set(asset.path, thumbnail)
   }
   return thumbnail

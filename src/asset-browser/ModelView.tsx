@@ -2,7 +2,7 @@ import { createSignal, onSettled, Show } from 'solid-js'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { Asset } from './catalog.ts'
-import { createStudio, frameModel, loadModel, type Model } from './models.ts'
+import { createStudio, frameModel, loadModel, releaseModel, type Model } from './models.ts'
 
 /** An interactive view of one model, with its statistics. */
 export function ModelView(props: { asset: Asset }) {
@@ -20,6 +20,7 @@ export function ModelView(props: { asset: Asset }) {
     controls.autoRotate = true
     controls.addEventListener('start', () => (controls.autoRotate = false))
     let disposed = false
+    let shown: Model | undefined
 
     const observer = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = canvas
@@ -32,7 +33,8 @@ export function ModelView(props: { asset: Asset }) {
 
     loadModel(asset).then(
       (loaded) => {
-        if (disposed) return
+        if (disposed) return releaseModel(asset, loaded)
+        shown = loaded
         // Cloned, since thumbnails may be using the original.
         scene.add(loaded.object.clone())
         // One grid square is one unit in the file.
@@ -54,6 +56,7 @@ export function ModelView(props: { asset: Asset }) {
     return () => {
       disposed = true
       renderer.setAnimationLoop(null)
+      if (shown) releaseModel(asset, shown)
       observer.disconnect()
       controls.dispose()
       renderer.dispose()
@@ -65,6 +68,9 @@ export function ModelView(props: { asset: Asset }) {
   return (
     <>
       <canvas ref={(el) => (canvas = el)} class="stage" />
+      <Show when={!model() && !error()}>
+        <p>Loading…</p>
+      </Show>
       <Show when={error()}>{(message) => <p class="error">{message()}</p>}</Show>
       <Show when={model()}>
         {(loaded) => (

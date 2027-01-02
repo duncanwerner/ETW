@@ -72,21 +72,24 @@ With the dev server running, <http://localhost:5173/assets.html> shows every mod
 the asset kits. It is a development tool and is not part of the production build.
 
 It reads the kits from `kits/`, which is not in this repository either. Download any of these
-(all CC0) and unpack them from the root of this repository:
+and unpack them from the root of this repository. All but the last two are CC0:
 
-- [Nature Kit](https://kenney.nl/assets/nature-kit)
-- [Tower Defense Kit](https://kenney.nl/assets/tower-defense-kit)
 - [Particle Pack](https://kenney.nl/assets/particle-pack)
 - [Smoke Particles](https://kenney.nl/assets/smoke-particles)
 - Stylized Nature MegaKit, the free Standard version, from [Quaternius](https://quaternius.com)
+- Auroch, a tank with four levels of detail, from [MiaCat Studios](https://miacatt.itch.io). It may be
+  used in games, but its files may not be passed on by themselves.
+- [MetaWorldOS Tank Battle](https://metaworldos.com/en/game-assets/3d), tanks and things for a battlefield.
+  Its license file says CC0, but its README and manifest call every model proprietary, so find out
+  which is right before using them. Each has about 1.5 million triangles.
 
 ```sh
 mkdir -p kits
-unzip path/to/kenney_nature-kit.zip 'Models/GLTF format/*' License.txt -d kits/nature-kit
-unzip path/to/kenney_tower-defense-kit.zip 'Models/GLB format/*' License.txt -d kits/tower-defense-kit
 unzip path/to/kenney_particle-pack.zip 'PNG (Transparent)/*' License.txt -d kits/particle-pack
 unzip path/to/kenney_smoke-particles.zip 'PNG/*' license.txt -d kits/smoke-particles
 unzip 'path/to/Stylized Nature MegaKit[Standard].zip' 'glTF/*' License_Standard.txt -x '*.ini' -d kits/stylized-nature-megakit
+unzip path/to/Auroch_Free_Sample.zip './GLB/*' ./LICENSE.txt ./README.txt -d kits/auroch
+unzip path/to/metaworldos-tank-battle-pack.zip -d kits/metaworldos-tank-battle
 ```
 
 Other kits work too: each folder in `kits/` is a kit, and its `.glb`, `.gltf` and `.png` files

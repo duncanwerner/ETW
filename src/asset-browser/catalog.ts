@@ -1,5 +1,5 @@
 export interface Asset {
-  /** Path from the project root, such as /kits/nature-kit/…/tree_oak.glb. */
+  /** Path from the project root, such as /kits/auroch/GLB/Auroch_LOD0.glb. */
   path: string
   /** The path, escaped for use in a URL. */
   url: string
@@ -34,7 +34,7 @@ function describe(path: string): Asset {
   const file = rest.pop() ?? ''
   const name = file.replace(/\.\w+$/, '')
   const kind = file.endsWith('.png') ? 'image' : 'model'
-  // Names start with a category, as in "tree_oak". Some images are sorted into
+  // Names start with a category, as in "Rock_Medium_1". Some images are sorted into
   // folders instead, below one that only names the file format.
   const folder = kind === 'image' ? rest.slice(1).join(' / ') : ''
   const category = folder || name.split(/[_-]/)[0]
