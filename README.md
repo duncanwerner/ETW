@@ -34,6 +34,10 @@ start while time passes.
 The game runs on a copy of the map: the editing tools still work, but Stop discards their changes
 and returns to the map as it was. The Ignite and Explode tools are only there during a game.
 
+During a game, units make their way to the nearest goal beacon of their team, and stop near it. Select
+one to see what it knows, what it is doing and the route it plans, as a yellow line. Red circles on its
+map are places it stays away from because it went in circles there.
+
 The Select tool shows the data of the unit, beacon, tree or rock you click, which updates during a game. Some
 of it can be changed there, and dragging the thing itself moves it, where there is room. It stays
 selected while you use other tools, until you press Esc.
@@ -113,7 +117,8 @@ done
 - `src/world/`: maps and their data, with no rendering. Heights, entities, the ground grid,
   generation, saving and map files.
 - `src/editor/`: the tools that change a map, and undo.
-- `src/game/`: what happens while playing. So far the clock, fires, explosions and craters.
+- `src/game/`: what happens while playing: the clock, fires, explosions and craters, and what units
+  sense, know, want and do.
 - `src/render/`: draws the map with three.js. `game-view.ts` owns the scene and the frame loop.
 - `src/effects/`: particle effects. `effect.ts` simulates them and `particle-renderer.ts` draws them.
   The effects lab shows all of them, and the game uses burning trees and explosions.
@@ -142,8 +147,8 @@ Conventions and decisions:
   stored, so they can't get stuck.
 - Towers occupy cells and block movement, like rocks. They line up with the grid.
 - Units have imperfect information. Each keeps a map of its surroundings in `src/game/local-map.ts`,
-  which only its sensors can add to, and must decide by that and not by what is true. It may know
-  that another unit is there, but not its team. Everything keeps the time it was seen, and is trusted
+  and must decide by that and not by what is true. Only its sensors add to it, what it bumps into, and
+  teammates nearby that tell where they are. It may know that another unit is there, but not its team. Everything keeps the time it was seen, and is trusted
   less as it ages. The maps start empty and aren't saved.
 - Sensors are part of a unit's type: kinds are in `src/world/sensors.ts`. Trees stop vision but not
   lidar, and ground, rocks and towers stop both. Nearer units tell more: first a position, then a
@@ -168,10 +173,10 @@ Conventions and decisions:
   the same length whatever the frame rate. They drive on the ground as it really is, so they can run
   into what they didn't know of, which stops them and goes on their map.
 - Units plan their routes in `src/game/route.ts`, by travel time on their own map. Unknown ground counts
-  as level and passable. They keep away from
-  obstacles and from ground that they can't cross if there is room, and take corners in curves. They plan again when something turns out to be in the way, and now and then to
-  see whether there is a quicker way. How much is searched in each step is limited, so some units may
-  have to wait a moment for their turn.
+  as level and passable. They keep away from obstacles and from ground that they can't cross if there
+  is room, and take corners in curves. They plan again when something turns out to be in the way, and
+  now and then to see whether there is a quicker way. How much is searched in each step is limited, so
+  some units may have to wait a moment for their turn.
 - Units can go in circles, as they forget, and don't see past the edge of their map. So they remember
   roughly where they have been, in `src/game/trail.ts`, and prefer to leave their map elsewhere. One
   that still comes back to a place going the same way marks what is ahead as impassable for itself.
