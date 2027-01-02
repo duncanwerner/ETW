@@ -18,6 +18,9 @@ export function UnitPanel(props: {
   readMap: () => LocalMapState | undefined
   sensorView: boolean
   onSensorView: (show: boolean) => void
+  /** Whether the camera follows it. */
+  following: boolean
+  onFollow: (isFollowing: boolean) => void
   onAdjust: (change: UnitChange) => void
   /** The changes so far belong together, and nothing more comes. */
   onDone: () => void
@@ -44,6 +47,14 @@ export function UnitPanel(props: {
           onClick={() => props.onSensorView(!props.sensorView)}
         >
           Sensor view
+        </button>
+        <button
+          type="button"
+          title="Keep the camera behind it. Zoom, turn and tilt as usual. Moving the camera ends it."
+          aria-pressed={props.following ? 'true' : 'false'}
+          onClick={() => props.onFollow(!props.following)}
+        >
+          Follow
         </button>
       </div>
       <dl class="stats">

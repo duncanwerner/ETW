@@ -82,6 +82,11 @@ function App() {
     setSensorView(show)
     if (view) view.sensorView = show
   }
+  const [following, setFollowing] = createSignal(false)
+  const follow = (isFollowing: boolean) => {
+    setFollowing(isFollowing)
+    view?.setFollowing(isFollowing)
+  }
   const selectedEntity = () => {
     const current = selected()
     return current?.kind === 'entity' ? current : undefined
@@ -318,6 +323,7 @@ function App() {
       },
       onRamp: setRamp,
       onPlacement: setPlacementProblem,
+      onFollowEnd: () => setFollowing(false),
       onSelect: setSelected,
       onEdit: () => {
         showHistory()
@@ -531,6 +537,8 @@ function App() {
             readMap={() => view?.localMapOf(unit().id)}
             sensorView={sensorView()}
             onSensorView={showSensorView}
+            following={following()}
+            onFollow={follow}
             onAdjust={adjustSelected}
             onDone={finishAdjusting}
             onRemove={removeSelected}

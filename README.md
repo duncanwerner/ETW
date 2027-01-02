@@ -20,6 +20,7 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel, scroll or pinch, or Shift-drag up and down | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
+| Follow a unit | Select it and press Follow in its panel. Moving the camera ends it | |
 | Choose a tool | | 1 to 9 and 0, U for Unit, B for Beacon, Z for Zone, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Turn a unit | Drag while placing it | |

@@ -17,6 +17,11 @@ const DRAG_ZOOM = 0.006
 const PINCH_ZOOM = 0.01
 /** In pixels. A wheel with Ctrl looks like pinching, but has large steps. */
 const MAX_PINCH_STEP = 25
+/** How fast the camera catches up with what it follows, each second as a power of e. */
+const CATCH_UP = 5
+const TURN_ALONG = 3
+/** Dragging less than this many pixels is a click, and doesn't end following. */
+const CLICK_REACH = 4
 
 const KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF',
@@ -57,6 +62,12 @@ export class RtsCamera {
   /** The distance when a pinch started, in Safari. */
   private pinchStart: number | undefined
   private readonly raycaster = new THREE.Raycaster()
+  private following: {
+    /** From what it follows to the target. Shrinks to nothing. Undefined until the first frame. */
+    gap: { x: number; z: number } | undefined
+    /** How far the user turned the camera away from the heading. */
+    turned: number
+  } | undefined
 
   constructor(element: HTMLElement) {
     this.element = element
@@ -80,9 +91,45 @@ export class RtsCamera {
     return { x: target.x, z: target.z, distance, yaw, pitch }
   }
 
+  /** Ends when the user moves the camera. */
+  get isFollowing(): boolean {
+    return this.following !== undefined
+  }
+
+  /** Glides to whatever follow() gets from now on. */
+  startFollowing(): void {
+    this.following = { gap: undefined, turned: 0 }
+  }
+
+  stopFollowing(): void {
+    this.following = undefined
+  }
+
+  /**
+   * Stays with something that moves, and behind it. Call every frame after it
+   * moved. While the user holds it the camera stays, or it would run away.
+   */
+  follow(at: { x: number; z: number; heading: number }, dt: number, isHeld: boolean): void {
+    const { following, target } = this
+    if (!following) return
+    const gap = following.gap && !isHeld ? following.gap : { x: target.x - at.x, z: target.z - at.z }
+    following.gap = gap
+    if (isHeld) return
+    const left = Math.exp(-CATCH_UP * dt)
+    gap.x *= left
+    gap.z *= left
+    target.x = at.x + gap.x
+    target.z = at.z + gap.z
+    // The camera looks north at 0 like a heading does, but turns the other way.
+    const turn = following.turned - at.heading - this.yaw
+    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-TURN_ALONG * dt))
+    this.apply()
+  }
+
   /** Switches to a new map, at the given position or else its center. */
   setMap(heightmap: Heightmap, state?: CameraState): void {
     this.heightmap = heightmap
+    if (this.following) this.following.gap = undefined
     this.target.x = THREE.MathUtils.clamp(state?.x ?? heightmap.width / 2, 0, heightmap.width)
     this.target.z = THREE.MathUtils.clamp(state?.z ?? heightmap.depth / 2, 0, heightmap.depth)
     this.target.y = surfaceAt(heightmap, this.target.x, this.target.z)
@@ -108,6 +155,7 @@ export class RtsCamera {
     const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
     const back = pressed('KeyS', 'ArrowDown') - pressed('KeyW', 'ArrowUp')
     if (right || back) {
+      this.stopFollowing()
       const step = (this.distance * dt) / Math.hypot(right, back)
       const sin = Math.sin(this.yaw)
       const cos = Math.cos(this.yaw)
@@ -115,7 +163,7 @@ export class RtsCamera {
       this.target.z += (back * cos - right * sin) * step
       this.clampTarget()
     }
-    this.yaw += (pressed('KeyQ') - pressed('KeyE')) * dt * 1.5
+    this.turn((pressed('KeyQ') - pressed('KeyE')) * dt * 1.5)
     const pitch = this.pitch + (pressed('KeyR') - pressed('KeyF')) * dt
     this.pitch = THREE.MathUtils.clamp(pitch, MIN_PITCH, MAX_PITCH)
 
@@ -215,11 +263,18 @@ export class RtsCamera {
   private onPointerMove = (event: PointerEvent): void => {
     if (this.drag?.pointerId !== event.pointerId) return
     if (this.drag.mode === 'pan') {
+      if (this.following) {
+        const { start } = this.drag
+        if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < CLICK_REACH) return
+        this.stopFollowing()
+        // The ground moved under the cursor since.
+        this.drag.anchor = this.pointOnPlane(event, this.target.y) ?? this.drag.anchor
+      }
       this.moveUnderCursor(event, this.drag.anchor)
     } else if (this.drag.mode === 'zoom') {
       this.zoomTo(this.distance * Math.exp(event.movementY * DRAG_ZOOM), this.drag.start, this.drag.anchor)
     } else {
-      this.yaw -= event.movementX * 0.005
+      this.turn(-event.movementX * 0.005)
       this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.005, MIN_PITCH, MAX_PITCH)
       this.apply()
     }
@@ -246,11 +301,17 @@ export class RtsCamera {
     this.zoomTo(this.pinchStart / gesture.scale, gesture)
   }
 
+  private turn(angle: number): void {
+    this.yaw += angle
+    if (this.following) this.following.turned += angle
+  }
+
   /** Changes the distance, and keeps a place on the ground under the cursor. */
   private zoomTo(distance: number, cursor: CursorPosition, anchor = this.pointOnPlane(cursor, this.target.y)): void {
     this.distance = THREE.MathUtils.clamp(distance, MIN_DISTANCE, this.maxDistance())
     this.apply()
-    if (anchor) this.moveUnderCursor(cursor, anchor)
+    // What it follows stays in the middle instead.
+    if (anchor && !this.following) this.moveUnderCursor(cursor, anchor)
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {

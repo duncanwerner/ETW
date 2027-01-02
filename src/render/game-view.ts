@@ -43,6 +43,8 @@ export interface GameViewEvents {
   onPlacement: (problem: PlacementProblem | undefined) => void
   /** Something else was selected or nothing, or what is selected changed. */
   onSelect: (selected: Selected | undefined) => void
+  /** The camera stopped following, as the user moved it or nothing to follow is selected. */
+  onFollowEnd: () => void
 }
 
 /** A unit's map, with what else it knows, the seconds of game time and the camera's rotation. */
@@ -96,6 +98,7 @@ export class GameView {
   private readonly resizeObserver: ResizeObserver
   private readonly onStats: GameViewEvents['onStats']
   private readonly onFrame: GameViewEvents['onFrame']
+  private readonly onFollowEnd: GameViewEvents['onFollowEnd']
   private heightTexture: THREE.DataTexture | undefined
   private simulation: Simulation | undefined
   private scorchTexture: THREE.DataTexture | undefined
@@ -117,6 +120,9 @@ export class GameView {
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
+  /** The unit that the camera follows, which is the selected one. */
+  private followed: number | undefined
+  private isFollowing = false
   /** Height of a pixel as a share of its distance. */
   private pixelSize = 0
   private readonly daylight = new Daylight()
@@ -131,6 +137,7 @@ export class GameView {
   constructor(canvas: HTMLCanvasElement, events: GameViewEvents) {
     this.onStats = events.onStats
     this.onFrame = events.onFrame
+    this.onFollowEnd = events.onFollowEnd
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -258,6 +265,13 @@ export class GameView {
     this.hemisphere = hemisphere
   }
 
+  /** Whether the camera stays with the selected unit and turns along with it. */
+  setFollowing(isFollowing: boolean): void {
+    this.isFollowing = isFollowing
+    this.followed = undefined
+    this.rtsCamera.stopFollowing()
+  }
+
   setContours(show: boolean): void {
     this.showContours = show
     if (this.terrain) this.terrain.showContours = show
@@ -325,6 +339,7 @@ export class GameView {
     if (this.clock.state === 'playing') {
       simulation?.update(gameSeconds, this.hourAt, held?.kind === 'unit' ? held.id : undefined)
     } else simulation?.idle(this.hourAt)
+    this.updateFollowing(dt)
     this.updateLight()
     for (const region of simulation?.scorch.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
@@ -349,6 +364,22 @@ export class GameView {
     this.frames++
     this.cpuTotal += end - start
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
+  }
+
+  /** Call after units moved, or they would jitter on the screen. */
+  private updateFollowing(dt: number): void {
+    if (!this.isFollowing) return
+    const { rtsCamera } = this
+    const current = this.selection.current
+    if (current?.kind !== 'unit' || (this.followed !== undefined && !rtsCamera.isFollowing)) {
+      this.setFollowing(false)
+      this.onFollowEnd()
+      return
+    }
+    if (this.followed !== current.id) rtsCamera.startFollowing()
+    this.followed = current.id
+    const held = this.editor.adjusting
+    rtsCamera.follow(this.poseOf(current.id, current), dt, held?.kind === 'unit' && held.id === current.id)
   }
 
   /** Zones matter while placing or moving towers, and while working on zones themselves. */
