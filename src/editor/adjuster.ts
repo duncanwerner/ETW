@@ -8,17 +8,19 @@ import {
   type PlacementProblem,
 } from '../world/unit-placement.ts'
 import type { Unit } from '../world/units.ts'
+import { withCornerAt, withoutCorner, type Zone, type ZoneStore } from '../world/zones.ts'
 import type { History } from './history.ts'
 import type { SelectedId } from './selection.ts'
 
 export type EntityChange = Partial<Omit<Entity, 'type'>>
 export type UnitChange = Partial<Omit<Unit, 'type'>>
 export type BeaconChange = Partial<Omit<Beacon, 'type'>>
+export type ZoneChange = Partial<Zone>
 /** A change to whichever kind of thing is selected. */
-export type Change = EntityChange | UnitChange | BeaconChange
+export type Change = EntityChange | UnitChange | BeaconChange | ZoneChange
 
-type Thing = Entity | Unit | Beacon
-type AdjustableMap = PlacementMap & { beacons: BeaconStore }
+type Thing = Entity | Unit | Beacon | Zone
+type AdjustableMap = PlacementMap & { beacons: BeaconStore; zones: ZoneStore }
 
 /** What the adjuster needs from the stores, which are otherwise different. */
 interface Store<T> {
@@ -30,7 +32,7 @@ interface Store<T> {
 const BYTES_PER_EDIT = 400
 
 /**
- * Moves, changes and removes single entities, units and beacons. Changes show at once,
+ * Moves, changes and removes single entities, units, beacons and zones. Changes show at once,
  * and all until finish() are undone together, such as those of one drag.
  */
 export class Adjuster {
@@ -55,6 +57,7 @@ export class Adjuster {
 
   /** Moves something as near to a position as it can stand, or returns why it can't. */
   move(which: SelectedId, to: { x: number; z: number }): PlacementProblem | undefined {
+    if (which.corner !== undefined) return this.moveCorner(which, which.corner, to)
     if (which.kind !== 'unit') return this.change(which, { x: to.x, z: to.z })
     const unit = this.map.units.get(which.id)
     return unit && this.change(which, placementPoint(unit.type, to))
@@ -65,11 +68,14 @@ export class Adjuster {
     const { map } = this
     switch (which.kind) {
       case 'unit':
-        return this.apply(which, map.units, change as UnitChange, (unit) => placementProblem(map, unit.type, unit))
+        return this.apply<Unit>(which, map.units, change as UnitChange, (unit) => placementProblem(map, unit.type, unit))
       case 'entity':
-        return this.apply(which, map.entities, change as EntityChange, (entity) => entityPlacementProblem(map, entity))
+        return this.apply<Entity>(which, map.entities, change as EntityChange, (entity) => entityPlacementProblem(map, entity))
       case 'beacon':
-        return this.apply(which, map.beacons, change as BeaconChange, ({ x, z }) =>
+        return this.apply<Beacon>(which, map.beacons, change as BeaconChange, ({ x, z }) =>
+          map.ground.cellAt(x, z) < 0 ? 'off the map' : undefined)
+      case 'zone':
+        return this.apply<Zone>(which, map.zones, change as ZoneChange, ({ x, z }) =>
           map.ground.cellAt(x, z) < 0 ? 'off the map' : undefined)
     }
   }
@@ -82,12 +88,27 @@ export class Adjuster {
     if (edit && after) this.record(edit.which, edit.before, after)
   }
 
-  /** Returns whether there was something to remove. */
+  /** Returns whether there was something to remove. Without its third corner, a zone is gone too. */
   remove(which: SelectedId): boolean {
     this.finish()
+    const zone = which.corner === undefined ? undefined : this.map.zones.get(which.id)
+    const smaller = zone && withoutCorner(zone, which.corner!)
+    if (smaller) {
+      this.change(which, smaller)
+      this.finish()
+      return true
+    }
     const removed = this.storeOf(which).remove(which.id)
     if (removed) this.record(which, removed, undefined)
     return removed !== undefined
+  }
+
+  private moveCorner(which: SelectedId, corner: number, to: { x: number; z: number }): PlacementProblem | undefined {
+    const zone = this.map.zones.get(which.id)
+    if (!zone) return undefined
+    // The middle could still be on the map, which is all that is checked otherwise.
+    if (this.map.ground.cellAt(to.x, to.z) < 0) return 'off the map'
+    return this.change(which, withCornerAt(zone, corner, to))
   }
 
   private apply<T extends Thing>(
@@ -132,7 +153,7 @@ export class Adjuster {
   }
 
   private storeOf({ kind }: SelectedId): Store<Thing> {
-    const { entities, units, beacons } = this.map
-    return { entity: entities, unit: units, beacon: beacons }[kind] as Store<Thing>
+    const { entities, units, beacons, zones } = this.map
+    return { entity: entities, unit: units, beacon: beacons, zone: zones }[kind] as Store<Thing>
   }
 }

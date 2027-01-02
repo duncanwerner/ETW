@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Beacon, BeaconStore } from '../world/beacons.ts'
 import type { Entity, EntityStore } from '../world/entities.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
+import { cornersOf, type Zone, type ZoneStore } from '../world/zones.ts'
 
 /** Pointer movement in pixels that makes a click a drag. */
 const DRAG_DISTANCE = 5
@@ -9,19 +10,22 @@ const DRAG_DISTANCE = 5
 export type SelectedEntity = Entity & { kind: 'entity'; id: number }
 export type SelectedUnit = Unit & { kind: 'unit'; id: number }
 export type SelectedBeacon = Beacon & { kind: 'beacon'; id: number }
-export type Selected = SelectedEntity | SelectedUnit | SelectedBeacon
+/** Either all of a zone, or the corner with this index. */
+export type SelectedZone = Zone & { kind: 'zone'; id: number; corner?: number }
+export type Selected = SelectedEntity | SelectedUnit | SelectedBeacon | SelectedZone
 /** Says which one is selected. Ids of different kinds are unrelated. */
-export type SelectedId = Pick<Selected, 'kind' | 'id'>
+export type SelectedId = Pick<Selected, 'kind' | 'id'> & { corner?: number }
 
 /** Where the things are that can be selected. */
 interface SelectableMap {
   entities: EntityStore
   units: UnitStore
   beacons: BeaconStore
+  zones: ZoneStore
 }
 
 export interface SelectionEvents {
-  /** Returns the entity, unit or beacon that a ray from the camera hits first. */
+  /** Returns the entity, unit or beacon that a ray from the camera hits first, or else the zone. */
   pick: (raycaster: THREE.Raycaster) => SelectedId | undefined
   /** Returns where a ray from the camera hits the ground. */
   findGround: (raycaster: THREE.Raycaster) => { x: number; z: number } | undefined
@@ -33,7 +37,7 @@ export interface SelectionEvents {
 }
 
 /**
- * The entity, unit or beacon that was clicked with the select tool. It stays selected with
+ * The entity, unit, beacon or zone that was clicked with the select tool. It stays selected with
  * other tools. Dragging it moves it, and dragging from anywhere else the camera.
  */
 export class Selection {
@@ -82,9 +86,9 @@ export class Selection {
     this.map = map
     this.pressed = undefined
     const id = selected && findMatch(map, selected)
-    const match = selected && id !== undefined ? { kind: selected.kind, id } : undefined
+    const match = selected && id !== undefined ? { ...idOf(selected), id } : undefined
     this.show(earlier?.map === map ? earlier.which : match)
-    this.earlier = left && selected && match ? { map: left, which: { kind: selected.kind, id: selected.id } } : undefined
+    this.earlier = left && selected && match ? { map: left, which: idOf(selected) } : undefined
   }
 
   select(which: SelectedId | undefined): void {
@@ -106,10 +110,12 @@ export class Selection {
   }
 
   private get mapRevision(): number {
-    return this.map ? this.map.entities.revision + this.map.units.revision + this.map.beacons.revision : 0
+    if (!this.map) return 0
+    const { entities, units, beacons, zones } = this.map
+    return entities.revision + units.revision + beacons.revision + zones.revision
   }
 
-  private read({ kind, id }: SelectedId): Selected | undefined {
+  private read({ kind, id, corner }: SelectedId): Selected | undefined {
     if (kind === 'unit') {
       const unit = this.map?.units.get(id)
       return unit && { ...unit, kind, id }
@@ -117,6 +123,11 @@ export class Selection {
     if (kind === 'beacon') {
       const beacon = this.map?.beacons.get(id)
       return beacon && { ...beacon, kind, id }
+    }
+    if (kind === 'zone') {
+      const zone = this.map?.zones.get(id)
+      // There may be fewer corners than before.
+      return zone && { ...zone, kind, id, corner: corner !== undefined && corner < zone.corners.length ? corner : undefined }
     }
     const entity = this.map?.entities.get(id)
     return entity && { ...entity, kind, id }
@@ -140,11 +151,14 @@ export class Selection {
     event.preventDefault()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     this.element.setPointerCapture(event.pointerId)
+    // Of a selected zone, any corner can be dragged at once.
+    if (hit.corner !== idOf(selected).corner) this.select(hit)
+    const at = positionOf(this.selected ?? selected)
     // Kept while dragging, so that it doesn't jump to the pointer.
     this.pressed.grabbed = {
-      which: { kind: selected.kind, id: selected.id },
-      offsetX: selected.x - ground.x,
-      offsetZ: selected.z - ground.z,
+      which: hit,
+      offsetX: at.x - ground.x,
+      offsetZ: at.z - ground.z,
       isMoving: false,
     }
   }
@@ -185,10 +199,22 @@ export class Selection {
   }
 }
 
+function idOf(selected: Selected): SelectedId {
+  const { kind, id } = selected
+  return kind === 'zone' ? { kind, id, corner: selected.corner } : { kind, id }
+}
+
+/** Where something is, or the corner of a zone if only that is selected. In meters. */
+export function positionOf(selected: Selected): { x: number; z: number } {
+  const isCorner = selected.kind === 'zone' && selected.corner !== undefined
+  return isCorner ? cornersOf(selected)[selected.corner!] : selected
+}
+
 function findMatch(map: SelectableMap, selected: Selected): number | undefined {
   switch (selected.kind) {
     case 'unit': return map.units.findMatch(selected)
     case 'entity': return map.entities.findMatch(selected)
     case 'beacon': return map.beacons.findMatch(selected)
+    case 'zone': return map.zones.findMatch(selected)
   }
 }

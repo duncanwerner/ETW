@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { BrushOutline } from '../render/brush-outline.ts'
 import type { GroundGrid } from '../world/ground-grid.ts'
-import type { Heightmap, Region } from '../world/heightmap.ts'
+import { SEA_LEVEL, type Heightmap, type Region } from '../world/heightmap.ts'
 import { raycastGround } from '../world/raycast.ts'
 import type { GameMap } from '../world/map-store.ts'
 import { placementPoint, type PlacementProblem } from '../world/unit-placement.ts'
@@ -14,11 +14,12 @@ import { Scatterer, type ScatterSettings } from './scatterer.ts'
 import { Sculptor, type BrushTool, type Point } from './sculptor.ts'
 import type { SelectedId } from './selection.ts'
 import { UnitPlacer, type UnitSettings } from './unit-placer.ts'
+import { ZoneDrawer, type ZoneSettings } from './zone-drawer.ts'
 
 export const TOOL_IDS = [
   'select',
   'raise', 'lower', 'smooth', 'flatten', 'ramp', 'scatter', 'erase', 'ignite', 'explode',
-  'path', 'unit', 'beacon',
+  'path', 'unit', 'beacon', 'zone',
 ] as const
 export type Tool = (typeof TOOL_IDS)[number]
 /** Tools that change the map under a brush. */
@@ -47,8 +48,11 @@ export interface RampSize {
 
 /** Shorter drags are taken for accidental clicks. */
 const MIN_RAMP_LENGTH = 1
-/** Radius that shows where a beacon goes, in meters. */
-const BEACON_OUTLINE = 1
+/** Radius that shows where a beacon or a corner goes, in meters. */
+const POINT_OUTLINE = 1
+/** Clicks within this many pixels of a corner are on it. */
+const CORNER_REACH = 12
+const NO_CORNERS: readonly Point[] = []
 
 export interface EditorEvents {
   /** Heights changed and need redrawing. Runs every frame during a stroke. */
@@ -83,6 +87,8 @@ export class TerrainEditor {
   unit: UnitSettings | undefined
   /** What the beacon tool places. */
   beacon: BeaconSettings | undefined
+  /** What the zone tool draws. */
+  zone: ZoneSettings | undefined
   readonly outline = new BrushOutline()
   private readonly element: HTMLElement
   private readonly camera: THREE.Camera
@@ -99,6 +105,7 @@ export class TerrainEditor {
   private pathPainter: PathPainter | undefined
   private unitPlacer: UnitPlacer | undefined
   private beaconPlacer: BeaconPlacer | undefined
+  private zoneDrawer: ZoneDrawer | undefined
   private adjuster: Adjuster | undefined
   /** Why what is being adjusted can't go where it should. */
   private adjustProblem: PlacementProblem | undefined
@@ -135,12 +142,29 @@ export class TerrainEditor {
     return this.adjuster?.adjusting
   }
 
+  /** Whether a zone was begun and isn't finished. */
+  get isDrawingZone(): boolean {
+    return this.zoneDrawer !== undefined && this.zoneDrawer.corners.length > 0
+  }
+
+  /** The outline of the zone being drawn so far, up to the pointer. */
+  get zoneOutline(): readonly Point[] {
+    const corners = this.zoneCorners
+    if (corners.length === 0 || !this.target) return corners
+    return [...corners, this.isClosingZone ? corners[0] : this.target]
+  }
+
+  /** The corners of the zone being drawn. Always the same array until they change. */
+  get zoneCorners(): readonly Point[] {
+    return this.zoneDrawer?.corners ?? NO_CORNERS
+  }
+
   get canUndo(): boolean {
-    return !this.isEditing && this.history.canUndo
+    return !this.isEditing && (this.isDrawingZone || this.history.canUndo)
   }
 
   get canRedo(): boolean {
-    return !this.isEditing && this.history.canRedo
+    return !this.isEditing && !this.isDrawingZone && this.history.canRedo
   }
 
   /** Switches to another map. Returning to an earlier one brings back its undo history. */
@@ -153,6 +177,7 @@ export class TerrainEditor {
     this.pathPainter = new PathPainter(map, this.history)
     this.unitPlacer = new UnitPlacer(map, this.history)
     this.beaconPlacer = new BeaconPlacer(map, this.history)
+    this.zoneDrawer = new ZoneDrawer(map, this.history)
     this.adjuster = new Adjuster(map, this.history)
     this.adjustProblem = undefined
     this.stroke = undefined
@@ -168,18 +193,41 @@ export class TerrainEditor {
     return true
   }
 
-  /** Removes an entity, unit or beacon, which can be undone. */
+  /** Abandons the zone being drawn. Returns whether there was one. */
+  cancelZone(): boolean {
+    if (!this.isDrawingZone) return false
+    this.zoneDrawer?.cancel()
+    this.notify.onEdit()
+    return true
+  }
+
+  /** Takes back the last corner of the zone being drawn. Returns whether there was one. */
+  removeZoneCorner(): boolean {
+    if (!this.isDrawingZone) return false
+    this.zoneDrawer?.removeLast()
+    this.notify.onEdit()
+    return true
+  }
+
+  /** Puts the zone being drawn on the map, if it has enough corners. */
+  finishZone(): void {
+    if (!this.zoneDrawer?.canFinish || !this.zone) return
+    this.zoneDrawer.finish(this.zone)
+    this.notify.onEdit()
+  }
+
+  /** Removes an entity, unit, beacon or zone, which can be undone. */
   remove(which: SelectedId): void {
     if (this.stroke || this.ramp) return
     if (this.adjuster?.remove(which)) this.notify.onEdit()
   }
 
-  /** Moves an entity, unit or beacon, if there is room. Call finishAdjusting() at the end. */
+  /** Moves an entity, unit, beacon or zone, if there is room. Call finishAdjusting() at the end. */
   move(which: SelectedId, to: Point): void {
     this.adjustProblem = this.adjuster?.move(which, to)
   }
 
-  /** Changes values of an entity, unit or beacon. Call finishAdjusting() at the end. */
+  /** Changes values of an entity, unit, beacon or zone. Call finishAdjusting() at the end. */
   adjust(which: SelectedId, change: Change): void {
     this.adjustProblem = this.adjuster?.change(which, change)
   }
@@ -192,6 +240,7 @@ export class TerrainEditor {
   }
 
   undo(): void {
+    if (this.removeZoneCorner()) return
     if (this.canUndo) this.finishEdit(this.history.undo())
   }
 
@@ -210,6 +259,7 @@ export class TerrainEditor {
     this.pointerMoved = false
 
     if (this.stroke) this.paint(dt)
+    if (this.settings?.tool !== 'zone') this.cancelZone()
     this.checkPlacement()
 
     if (this.ramp) {
@@ -224,7 +274,8 @@ export class TerrainEditor {
       radius = unitType(unit.type).footprint
       at = placementPoint(unit.type, at)
     }
-    if (settings?.tool === 'beacon') radius = BEACON_OUTLINE
+    if (settings?.tool === 'beacon' || settings?.tool === 'zone') radius = POINT_OUTLINE
+    if (settings?.tool === 'zone' && this.isClosingZone) at = this.zoneDrawer!.corners[0]
     if (radius && at) this.outline.show(at, at, radius)
     else this.outline.hide()
   }
@@ -273,6 +324,34 @@ export class TerrainEditor {
     return raycastGround(this.heightmap, origin, direction)
   }
 
+  /** Whether a click would finish the zone being drawn, by going back to its first corner. */
+  private get isClosingZone(): boolean {
+    const { zoneDrawer } = this
+    return zoneDrawer !== undefined && zoneDrawer.canFinish && this.isOnCorner(zoneDrawer.corners[0])
+  }
+
+  /** Whether the pointer is near a place on the ground, as seen on the screen. */
+  private isOnCorner({ x, z }: Point): boolean {
+    const { pointer, heightmap } = this
+    if (!pointer || !heightmap) return false
+    const seen = new THREE.Vector3(x, Math.max(heightmap.heightAt(x, z), SEA_LEVEL), z).project(this.camera)
+    const { clientWidth, clientHeight } = this.element
+    return Math.hypot((seen.x - pointer.x) * clientWidth, (seen.y - pointer.y) * clientHeight) / 2 <= CORNER_REACH
+  }
+
+  /** Adds a corner, or finishes the zone with a click on its first corner or twice on the last. */
+  private clickZone(at: Point): void {
+    const { zoneDrawer } = this
+    if (!zoneDrawer) return
+    const last = zoneDrawer.corners.at(-1)
+    if (this.isClosingZone || (last && this.isOnCorner(last))) {
+      this.finishZone()
+      return
+    }
+    zoneDrawer.add(at)
+    this.notify.onEdit()
+  }
+
   private finishEdit(region: Region | undefined): void {
     if (region) this.notify.onChange(region)
     this.notify.onEdit()
@@ -299,7 +378,9 @@ export class TerrainEditor {
     this.target = start
     const { pointerId } = event
     const { tool, radius, strength, eraseDensity, removePath, pathDensity } = this.settings
-    if (tool === 'explode') {
+    if (tool === 'zone') {
+      this.clickZone(start)
+    } else if (tool === 'explode') {
       this.notify.onExplode(start, radius)
     } else if (tool === 'ramp') {
       this.ramp = { pointerId, radius, from: start, to: start }

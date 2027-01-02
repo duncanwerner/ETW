@@ -5,6 +5,7 @@ import type { ScatterSettings } from './editor/scatterer.ts'
 import type { Selected } from './editor/selection.ts'
 import type { RampSize } from './editor/terrain-editor.ts'
 import type { UnitSettings } from './editor/unit-placer.ts'
+import type { ZoneSettings } from './editor/zone-drawer.ts'
 import { USUAL_DAY_MINUTES, type ClockSettings, type ClockState } from './game/game-clock.ts'
 import { GameView, type RenderStats } from './render/game-view.ts'
 import {
@@ -28,6 +29,7 @@ import { StatsOverlay } from './ui/StatsOverlay.tsx'
 import { ENTITY_TYPES } from './world/entity-types.ts'
 import { TimePanel } from './ui/TimePanel.tsx'
 import { UnitPanel } from './ui/UnitPanel.tsx'
+import { ZonePanel } from './ui/ZonePanel.tsx'
 import { decodeMapFile, encodeMapFile } from './world/map-file.ts'
 import { copyMap, DEFAULT_HEMISPHERE, type Hemisphere } from './world/map-store.ts'
 import { generateMap, MAP_SHAPES } from './world/maps.ts'
@@ -56,10 +58,12 @@ function App() {
 
   const settings = loadSettings({
     showContours: true,
+    showZones: false,
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
     unit: { type: UNIT_TYPES[0].name, team: 'blue' },
     beacon: { type: BEACON_TYPES[0].name, team: 'blue' },
+    zone: { team: 'blue' },
     overlay: { visible: false, maxSlope: 30, maxDepth: 0.5 },
     time: { hour: 14.5, dayMinutes: USUAL_DAY_MINUTES },
     lockSun: false,
@@ -68,6 +72,7 @@ function App() {
   const [scatter, setScatter] = createSignal<ScatterSettings>(settings.scatter)
   const [unit, setUnit] = createSignal<UnitSettings>(settings.unit)
   const [beacon, setBeacon] = createSignal<BeaconSettings>(settings.beacon)
+  const [zone, setZone] = createSignal<ZoneSettings>(settings.zone)
   const [overlay, setOverlay] = createSignal<OverlaySettings>(settings.overlay)
   const [time, setTime] = createSignal<ClockSettings>(settings.time)
   const [clockState, setClockState] = createSignal<ClockState>('stopped')
@@ -88,6 +93,10 @@ function App() {
   const selectedBeacon = () => {
     const current = selected()
     return current?.kind === 'beacon' ? current : undefined
+  }
+  const selectedZone = () => {
+    const current = selected()
+    return current?.kind === 'zone' ? current : undefined
   }
   /** Of the last game, to play the same one again. */
   const [lastSeed, setLastSeed] = createSignal<number>()
@@ -227,9 +236,18 @@ function App() {
     if (view) view.editor.beacon = settings.beacon
   }
 
+  const updateZone = (change: Partial<ZoneSettings>) => {
+    settings.zone = { ...settings.zone, ...change }
+    setZone(settings.zone)
+    if (view) view.editor.zone = settings.zone
+  }
+
   const removeSelected = () => {
     const selected = view?.selection.current
-    if (selected) view?.editor.remove(selected)
+    if (!view || !selected) return
+    view.editor.remove(selected)
+    // Or the next corner would take its place.
+    if (selected.kind === 'zone') view.selection.select({ kind: 'zone', id: selected.id })
   }
 
   const adjustSelected = (change: Change) => {
@@ -275,9 +293,12 @@ function App() {
     } else if (key === SELECT_KEY) {
       updateBrush({ tool: 'select' })
     } else if (key === 'delete' || key === 'backspace') {
-      removeSelected()
+      // Holding the key would go on to remove the rest of a zone.
+      if (!event.repeat && !view?.editor.removeZoneCorner()) removeSelected()
+    } else if (key === 'enter') {
+      view?.editor.finishZone()
     } else if (key === 'escape') {
-      if (view?.editor.cancelRamp()) return
+      if (view?.editor.cancelRamp() || view?.editor.cancelZone()) return
       if (view?.selection.current) view.selection.select(undefined)
       else updateBrush({ tool: null })
     } else if (key === '[') {
@@ -308,8 +329,10 @@ function App() {
     updateScatter({})
     updateUnit({})
     updateBeacon({})
+    updateZone({})
     updateOverlay({})
     view.setContours(settings.showContours)
+    view.alwaysShowZones = settings.showZones
     view.sunLocked = settings.lockSun
     void loadMap()
 
@@ -332,6 +355,11 @@ function App() {
   const toggleLockSun = (lock: boolean) => {
     settings.lockSun = lock
     if (view) view.sunLocked = lock
+  }
+
+  const toggleZones = (show: boolean) => {
+    settings.showZones = show
+    if (view) view.alwaysShowZones = show
   }
 
   const toggleContours = (show: boolean) => {
@@ -383,6 +411,14 @@ function App() {
           />
           Contours (5m / 25m)
         </label>
+        <label class="toggle" title="Otherwise they only show while you place a tower or work on zones">
+          <input
+            type="checkbox"
+            checked={settings.showZones}
+            onChange={(e) => toggleZones(e.currentTarget.checked)}
+          />
+          Always show zones
+        </label>
         {/* The starting time has no effect during a game. */}
         <Show when={!inGame()}>
           <TimePanel hour={time().hour} onChange={(hour) => updateTime({ hour })} />
@@ -425,6 +461,8 @@ function App() {
           onUnit={updateUnit}
           beacon={beacon()}
           onBeacon={updateBeacon}
+          zone={zone()}
+          onZone={updateZone}
           onUndo={() => view?.editor.undo()}
           onRedo={() => view?.editor.redo()}
         />
@@ -468,6 +506,20 @@ function App() {
               finishAdjusting()
             }}
             onRemove={removeSelected}
+            onClose={() => view?.selection.select(undefined)}
+          />
+        )}
+      </Show>
+      <Show when={selectedZone()}>
+        {(zone) => (
+          <ZonePanel
+            zone={zone()}
+            onTeam={(team) => {
+              adjustSelected({ team })
+              finishAdjusting()
+            }}
+            onRemoveCorner={removeSelected}
+            onRemove={() => view?.editor.remove({ kind: 'zone', id: zone().id })}
             onClose={() => view?.selection.select(undefined)}
           />
         )}

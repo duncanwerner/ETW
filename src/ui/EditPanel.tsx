@@ -12,6 +12,7 @@ import {
   type BrushSettings,
 } from '../settings.ts'
 import type { UnitSettings } from '../editor/unit-placer.ts'
+import type { ZoneSettings } from '../editor/zone-drawer.ts'
 import { BEACON_TYPES } from '../world/beacons.ts'
 import { ENTITY_TYPES } from '../world/entity-types.ts'
 import { MIN_PATH_DENSITY } from '../world/paths.ts'
@@ -32,13 +33,14 @@ export const TOOLS: readonly { id: Tool; label: string; key: string; gameOnly?: 
   { id: 'path', label: 'Path', key: '0' },
   { id: 'unit', label: 'Unit', key: 'u' },
   { id: 'beacon', label: 'Beacon', key: 'b' },
+  { id: 'zone', label: 'Zone', key: 'z' },
 ]
 
 /** The shortcut of the select tool, which isn't among the numbered ones. */
 export const SELECT_KEY = 'v'
 
 /** Tools without a brush. */
-const SIZELESS_TOOLS: readonly Tool[] = ['select', 'unit', 'beacon']
+const SIZELESS_TOOLS: readonly Tool[] = ['select', 'unit', 'beacon', 'zone']
 const GRADUAL_TOOLS: readonly (Tool | null)[] = ['raise', 'lower', 'smooth', 'flatten']
 
 const ALT_KEY = navigator.userAgent.includes('Mac') ? 'Option' : 'Alt'
@@ -50,6 +52,7 @@ export function EditPanel(props: {
   scatter: ScatterSettings
   unit: UnitSettings
   beacon: BeaconSettings
+  zone: ZoneSettings
   /** Whether the select tool has something to move. */
   hasSelection: boolean
   /** Why a unit, or what is being moved, can't go where the pointer is. */
@@ -61,6 +64,7 @@ export function EditPanel(props: {
   onScatter: (change: Partial<ScatterSettings>) => void
   onUnit: (change: Partial<UnitSettings>) => void
   onBeacon: (change: Partial<BeaconSettings>) => void
+  onZone: (change: Partial<ZoneSettings>) => void
   onUndo: () => void
   onRedo: () => void
 }) {
@@ -203,6 +207,10 @@ export function EditPanel(props: {
         </label>
         <TeamSelect team={props.beacon.team} onChange={(team) => props.onBeacon({ team })} />
         <p class="hint">Click to place</p>
+      </Show>
+      <Show when={props.brush.tool === 'zone'}>
+        <TeamSelect team={props.zone.team} onChange={(team) => props.onZone({ team })} />
+        <p class="hint">Click each corner, then the first one again. Backspace takes one back, Esc stops</p>
       </Show>
       <Show when={props.brush.tool === 'path'}>
         <label class="toggle">

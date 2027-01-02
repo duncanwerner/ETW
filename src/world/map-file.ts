@@ -4,6 +4,7 @@ import { fromSavedMap, toSavedMap, type GameMap, type Hemisphere } from './map-s
 import { MAX_SEED } from './maps.ts'
 import type { Beacon } from './beacons.ts'
 import type { Unit } from './units.ts'
+import { MIN_CORNERS, type Zone } from './zones.ts'
 
 // A map file is gzip data holding one line of JSON (the header), followed by
 // the raw height samples as 16-bit integers. If there are entities, the type
@@ -30,6 +31,7 @@ interface Header {
   paths?: boolean
   units?: Unit[]
   beacons?: Beacon[]
+  zones?: Zone[]
 }
 
 interface EntityHeader {
@@ -40,7 +42,7 @@ interface EntityHeader {
 }
 
 export async function encodeMapFile(map: GameMap): Promise<Blob> {
-  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths, units, beacons } = toSavedMap(map)
+  const { format, chunksX, chunksZ, present, raw, seed, hemisphere, entities, paths, units, beacons, zones } = toSavedMap(map)
   const header: Header = {
     type: FILE_TYPE,
     format,
@@ -57,6 +59,7 @@ export async function encodeMapFile(map: GameMap): Promise<Blob> {
     paths: paths && true,
     units,
     beacons,
+    zones,
   }
   const entityData = entities ? [entities.type, ...Object.values(entities.fields)] : []
   const content = new Blob([JSON.stringify(header), '\n', raw, ...entityData, ...(paths ? [paths] : [])])
@@ -103,6 +106,7 @@ export async function decodeMapFile(file: Blob): Promise<GameMap> {
     paths,
     units: header.units,
     beacons: header.beacons,
+    zones: header.zones,
   })
 }
 
@@ -121,7 +125,7 @@ function readEntities(
 
 function isHeader(value: unknown): value is Header {
   if (typeof value !== 'object' || value === null) return false
-  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths, units, beacons } =
+  const { type, format, chunksX, chunksZ, present, seed, hemisphere, entities, paths, units, beacons, zones } =
     value as Record<string, unknown>
   const isSide = (side: unknown): side is number =>
     Number.isInteger(side) && Number(side) >= 1 && Number(side) <= MAX_CHUNKS_PER_SIDE
@@ -136,7 +140,8 @@ function isHeader(value: unknown): value is Header {
     (entities === undefined || isEntityHeader(entities)) &&
     (paths === undefined || typeof paths === 'boolean') &&
     (units === undefined || (Array.isArray(units) && units.every(isUnit))) &&
-    (beacons === undefined || (Array.isArray(beacons) && beacons.every(isBeacon)))
+    (beacons === undefined || (Array.isArray(beacons) && beacons.every(isBeacon))) &&
+    (zones === undefined || (Array.isArray(zones) && zones.every(isZone)))
   )
 }
 
@@ -156,6 +161,18 @@ function isBeacon(value: unknown): value is Beacon {
   if (typeof value !== 'object' || value === null) return false
   const { type, team, x, z } = value as Record<string, unknown>
   return typeof type === 'string' && typeof team === 'string' && Number.isFinite(x) && Number.isFinite(z)
+}
+
+function isZone(value: unknown): value is Zone {
+  if (typeof value !== 'object' || value === null) return false
+  const { team, x, z, corners } = value as Record<string, unknown>
+  const isPoint = (point: unknown) =>
+    typeof point === 'object' && point !== null &&
+    Number.isFinite((point as Record<string, unknown>).x) && Number.isFinite((point as Record<string, unknown>).z)
+  return (
+    typeof team === 'string' && isPoint({ x, z }) &&
+    Array.isArray(corners) && corners.length >= MIN_CORNERS && corners.every(isPoint)
+  )
 }
 
 function isEntityHeader(value: unknown): value is EntityHeader {

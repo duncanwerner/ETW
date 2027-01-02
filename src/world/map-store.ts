@@ -3,6 +3,7 @@ import { EntityStore, type SavedEntities } from './entities.ts'
 import { Heightmap } from './heightmap.ts'
 import { PathMap } from './paths.ts'
 import { UnitStore, type Unit } from './units.ts'
+import { ZoneStore, type Zone } from './zones.ts'
 
 /** Decides whether the sun passes through the south or the north at noon. */
 export type Hemisphere = 'northern' | 'southern'
@@ -16,6 +17,7 @@ export interface GameMap {
   paths: PathMap
   units: UnitStore
   beacons: BeaconStore
+  zones: ZoneStore
   /** The seed of the original terrain, before any edits. Unknown for older maps. */
   seed?: number
   /** Missing means DEFAULT_HEMISPHERE. */
@@ -44,13 +46,15 @@ export interface SavedMap {
   units?: Unit[]
   /** Missing if there are none. */
   beacons?: Beacon[]
+  /** Missing if there are none. */
+  zones?: Zone[]
 }
 
 const DATABASE = 'tower-defense'
 const STORE = 'maps'
 const CURRENT = 'current'
 
-export function toSavedMap({ heightmap, entities, paths, units, beacons, seed, hemisphere }: GameMap): SavedMap {
+export function toSavedMap({ heightmap, entities, paths, units, beacons, zones, seed, hemisphere }: GameMap): SavedMap {
   const { chunksX, chunksZ, raw } = heightmap
   const present = new Uint8Array(chunksX * chunksZ)
   for (let i = 0; i < present.length; i++) {
@@ -62,6 +66,7 @@ export function toSavedMap({ heightmap, entities, paths, units, beacons, seed, h
     ...(paths.isEmpty ? {} : { paths: paths.amounts }),
     ...(units.count ? { units: units.toSaved() } : {}),
     ...(beacons.count ? { beacons: beacons.toSaved() } : {}),
+    ...(zones.count ? { zones: zones.toSaved() } : {}),
   }
 }
 
@@ -77,7 +82,8 @@ export function fromSavedMap(saved: SavedMap): GameMap {
   if (saved.paths) paths.load(saved.paths)
   const units = UnitStore.fromSaved(heightmap, saved.units ?? [])
   const beacons = BeaconStore.fromSaved(saved.beacons ?? [])
-  return { heightmap, entities, paths, units, beacons, seed, hemisphere }
+  const zones = ZoneStore.fromSaved(saved.zones ?? [])
+  return { heightmap, entities, paths, units, beacons, zones, seed, hemisphere }
 }
 
 /** Makes a separate copy of a map, so that changing either leaves the other alone. */

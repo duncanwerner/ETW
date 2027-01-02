@@ -8,10 +8,11 @@ import { HEIGHT_STEP, MIN_HEIGHT, SEA_LEVEL, type Region } from '../world/height
 import { createGridTexture, updateGridTexture } from './grid-texture.ts'
 import { LampLight } from './lamp-light.ts'
 import { SENSOR_VIEW_GLSL, SensorView } from './sensor-view.ts'
+import { ZONE_LAYER_GLSL, ZoneLayer } from './zone-layer.ts'
 
 /**
  * Colors the ground by comparing each grid cell with adjustable limits, by what
- * the sensors of a unit see, and by the light of lamps.
+ * the sensors of a unit see, by zones, and by the light of lamps.
  */
 export class GroundOverlay {
   private map: { entities: EntityStore; units: UnitStore } | undefined
@@ -19,9 +20,11 @@ export class GroundOverlay {
   private blocked = new Uint8Array()
   readonly sensorView = new SensorView()
   readonly lampLight = new LampLight()
+  readonly zones = new ZoneLayer()
   readonly uniforms = {
     ...this.lampLight.uniforms,
     ...this.sensorView.uniforms,
+    ...this.zones.uniforms,
     overlayVisible: { value: false },
     /** In degrees. */
     overlayMaxSlope: { value: 0 },
@@ -80,6 +83,7 @@ export class GroundOverlay {
 
   dispose(): void {
     this.sensorView.dispose()
+    this.zones.dispose()
     this.lampLight.dispose()
     this.uniforms.cellSlopes.value?.dispose()
     this.uniforms.cellLowest.value?.dispose()
@@ -97,8 +101,10 @@ export const GROUND_OVERLAY_GLSL = /* glsl */ `
   uniform highp usampler2D cellBlocked;
 
   ${SENSOR_VIEW_GLSL}
+  ${ZONE_LAYER_GLSL}
 
   vec3 applyGroundOverlay(vec3 color, vec2 position) {
+    color = applyZones(color, position);
     color = applySensorView(color, position);
     vec2 inCells = position / ${CELL_SIZE.toFixed(1)};
     vec2 cellsPerPixel = max(fwidth(inCells), 1e-5);

@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import type { Heightmap } from '../world/heightmap.ts'
 
 /** Most places along the line. */
-const MAX_PLACES = 400
-/** Distance between them in meters, so that the line follows the ground. */
+const MAX_PLACES = 1200
+/** Least distance between them in meters, so that the line follows the ground. Long lines have more. */
 const SPACING = 1.5
 /** Height above the ground in meters, to stay clear of it. */
 const LIFT = 0.3
@@ -11,12 +11,12 @@ const LIFT = 0.3
 const MIN_WIDTH = 0.3
 const RELATIVE_WIDTH = 0.004
 
-/** A line on the ground along the planned route of the selected unit. */
-export class RouteLine {
+/** A line that lies on the ground, such as along the planned route of a unit. */
+export class GroundLine {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   private readonly positions = new THREE.Float32BufferAttribute(MAX_PLACES * 6, 3)
 
-  constructor() {
+  constructor(color: THREE.ColorRepresentation) {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', this.positions)
     geometry.setIndex(
@@ -25,15 +25,15 @@ export class RouteLine {
     this.mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshBasicMaterial({
-        color: 0xffd34d, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false,
+        color, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false,
       }),
     )
     this.mesh.frustumCulled = false
     this.mesh.visible = false
   }
 
-  /** Takes the corners of the route in meters, starting at the unit. */
-  show(heightmap: Heightmap, route: readonly { x: number; z: number }[], camera: THREE.Camera): void {
+  /** Takes the corners of the line in meters. */
+  show(heightmap: Heightmap, corners: readonly { x: number; z: number }[], camera: THREE.Camera): void {
     let count = 0
     const add = (x: number, z: number, sideX: number, sideZ: number) => {
       if (count === MAX_PLACES) return
@@ -46,12 +46,17 @@ export class RouteLine {
       this.positions.setXYZ(count * 2 + 1, x + sideX * half, y, z + sideZ * half)
       count++
     }
-    for (let i = 1; i < route.length; i++) {
-      const [a, b] = [route[i - 1], route[i]]
-      const length = Math.hypot(b.x - a.x, b.z - a.z)
+    const lengthTo = (i: number) => Math.hypot(corners[i].x - corners[i - 1].x, corners[i].z - corners[i - 1].z)
+    let total = 0
+    for (let i = 1; i < corners.length; i++) total += lengthTo(i)
+    // Each part takes up to two more places than its length needs.
+    const spacing = Math.max(SPACING, total / Math.max(MAX_PLACES - 2 * corners.length, 1))
+    for (let i = 1; i < corners.length; i++) {
+      const [a, b] = [corners[i - 1], corners[i]]
+      const length = lengthTo(i)
       if (length === 0) continue
       const [alongX, alongZ] = [(b.x - a.x) / length, (b.z - a.z) / length]
-      const steps = Math.ceil(length / SPACING)
+      const steps = Math.ceil(length / spacing)
       for (let step = 0; step <= steps; step++) {
         const at = (length * step) / steps
         add(a.x + alongX * at, a.z + alongZ * at, -alongZ, alongX)

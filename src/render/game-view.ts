@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { CameraState, OverlaySettings } from '../settings.ts'
-import { Selection, type Selected, type SelectedId } from '../editor/selection.ts'
+import { positionOf, Selection, type Selected, type SelectedId } from '../editor/selection.ts'
 import { TerrainEditor, type RampSize, type Tool, type ToolSettings } from '../editor/terrain-editor.ts'
 import { GameClock } from '../game/game-clock.ts'
 import type { LocalMap } from '../game/local-map.ts'
@@ -10,8 +10,9 @@ import type { EntityStore } from '../world/entities.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
 import type { Heightmap, Region } from '../world/heightmap.ts'
 import type { PlacementProblem } from '../world/unit-placement.ts'
-import { unitType } from '../world/unit-types.ts'
+import { isMobile, unitType } from '../world/unit-types.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
+import { cornersOf, type ZoneStore } from '../world/zones.ts'
 import { raycastGround } from '../world/raycast.ts'
 import { skyBrightness } from '../world/sun.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
@@ -22,12 +23,13 @@ import { EntityRenderer } from './entity-renderer.ts'
 import { createGridTexture, createSmoothTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
-import { RouteLine } from './route-line.ts'
+import { GroundLine } from './ground-line.ts'
 import { SelectionRing } from './selection-ring.ts'
 import { Sea } from './sea.ts'
 import { SunShadow } from './sun-shadow.ts'
 import { Terrain } from './terrain.ts'
 import { UnitRenderer, type PoseOf } from './unit-renderer.ts'
+import { ZonePosts } from './zone-posts.ts'
 
 export interface GameViewEvents {
   onStats: (stats: RenderStats) => void
@@ -70,6 +72,8 @@ export interface RenderStats {
 const STATS_INTERVAL_MS = 500
 /** Clicking the ground this close to an entity selects it, in meters. Helps with thin trunks. */
 const PICK_DISTANCE = 3
+/** The same for corners of zones, as a share of the distance to the camera where that is more. */
+const CORNER_PICK_SHARE = 0.012
 
 function randomSeed(): number {
   return Math.floor(Math.random() * 2 ** 32)
@@ -82,6 +86,8 @@ export class GameView {
   readonly clock = new GameClock()
   /** Keeps the sun where it is when a game starts. */
   sunLocked = false
+  /** Shows zones at all times, and not only when they matter. */
+  alwaysShowZones = false
   /** Shows what the sensors of the selected unit see. */
   sensorView = false
   private readonly renderer: THREE.WebGLRenderer
@@ -98,12 +104,16 @@ export class GameView {
   private entities: EntityStore | undefined
   private units: UnitStore | undefined
   private beacons: BeaconStore | undefined
+  private zones: ZoneStore | undefined
+  private zonePosts: ZonePosts | undefined
   private beaconRenderer: BeaconRenderer | undefined
   private unitRenderer: UnitRenderer | undefined
   private entityRenderer: EntityRenderer | undefined
   private readonly effectsRenderer = new EffectsRenderer()
   private readonly selectionRing = new SelectionRing()
-  private readonly routeLine = new RouteLine()
+  private readonly routeLine = new GroundLine(0xffd34d)
+  /** Around the zone that is being drawn, or is selected. */
+  private readonly zoneLine = new GroundLine(0xffffff)
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
@@ -129,7 +139,7 @@ export class GameView {
     this.scene.background = new THREE.Color(0x10151c)
 
     this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group)
-    this.scene.add(this.selectionRing.mesh, this.routeLine.mesh)
+    this.scene.add(this.selectionRing.mesh, this.routeLine.mesh, this.zoneLine.mesh)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -172,13 +182,14 @@ export class GameView {
    */
   setMap(map: GameMap, camera?: CameraState, seed = randomSeed()): void {
     this.removeMap()
-    const { heightmap, entities, paths, units, beacons, hemisphere = DEFAULT_HEMISPHERE } = map
+    const { heightmap, entities, paths, units, beacons, zones, hemisphere = DEFAULT_HEMISPHERE } = map
     const { raw, stride, rows } = heightmap
     this.heightTexture = createGridTexture(raw, stride, rows)
     const simulation = new Simulation(map, seed, this.onMapChange)
     const { ground, scorch } = simulation
     this.simulation = simulation
     this.groundOverlay.setMap(ground, simulation.sight)
+    this.groundOverlay.zones.setMap(heightmap, zones)
     // Everything so far is about to be drawn anyway.
     entities.takeChanges()
     units.takeChanges()
@@ -187,13 +198,15 @@ export class GameView {
     this.entities = entities
     this.units = units
     this.beacons = beacons
+    this.zones = zones
     this.scorchTexture = createSmoothTexture(scorch.amounts, scorch.columns, scorch.rows)
     this.pathTexture = createSmoothTexture(paths.amounts, paths.columns, paths.rows)
     paths.takeChanges() // The new texture has them already.
     this.entityRenderer = new EntityRenderer(heightmap, entities)
     this.unitRenderer = new UnitRenderer(heightmap, units)
     this.beaconRenderer = new BeaconRenderer(heightmap, beacons)
-    this.scene.add(this.beaconRenderer.group)
+    this.zonePosts = new ZonePosts(heightmap, zones)
+    this.scene.add(this.beaconRenderer.group, this.zonePosts.group)
     this.effectsRenderer.setMap({ heightmap, entities, modelOf: this.entityRenderer.modelOf })
     this.terrain = new Terrain(
       heightmap,
@@ -255,6 +268,7 @@ export class GameView {
     this.selection.dispose()
     this.selectionRing.dispose()
     this.routeLine.dispose()
+    this.zoneLine.dispose()
     this.removeMap()
     this.effectsRenderer.dispose()
     this.groundOverlay.dispose()
@@ -268,7 +282,7 @@ export class GameView {
       this.scene.remove(part.mesh)
       part.dispose()
     }
-    for (const renderer of [this.entityRenderer, this.unitRenderer, this.beaconRenderer]) {
+    for (const renderer of [this.entityRenderer, this.unitRenderer, this.beaconRenderer, this.zonePosts]) {
       if (!renderer) continue
       this.scene.remove(renderer.group)
       renderer.dispose()
@@ -283,6 +297,8 @@ export class GameView {
     this.simulation = undefined
     this.unitRenderer = undefined
     this.beacons = undefined
+    this.zones = undefined
+    this.zonePosts = undefined
     this.beaconRenderer = undefined
     this.heightmap = undefined
     this.terrain = undefined
@@ -316,6 +332,10 @@ export class GameView {
     if (simulation) this.groundOverlay.lampLight.update(simulation.lights, skyBrightness(this.shownHour))
     this.effectsRenderer.group.visible = this.clock.state !== 'stopped'
     this.effectsRenderer.update(gameSeconds, this.rtsCamera.camera, this.daylight)
+    const { areZonesShown } = this
+    this.groundOverlay.zones.update(areZonesShown)
+    if (this.zonePosts) this.zonePosts.group.visible = areZonesShown
+    this.zonePosts?.update({ corners: this.editor.zoneCorners, team: this.editor.zone?.team ?? '' })
     this.updateSelection()
     this.terrain?.update(this.rtsCamera.camera, this.sunShadow.camera)
     this.sea?.update(dt)
@@ -327,6 +347,16 @@ export class GameView {
     this.frames++
     this.cpuTotal += end - start
     if (end - this.statsStart >= STATS_INTERVAL_MS) this.reportStats(end)
+  }
+
+  /** Zones matter while placing or moving towers, and while working on zones themselves. */
+  private get areZonesShown(): boolean {
+    if (this.alwaysShowZones || this.selection.current?.kind === 'zone') return true
+    const { settings, unit, adjusting } = this.editor
+    if (settings?.tool === 'zone') return true
+    if (settings?.tool === 'unit' && unit && !isMobile(unitType(unit.type))) return true
+    const moved = adjusting?.kind === 'unit' ? this.units?.get(adjusting.id) : undefined
+    return moved !== undefined && !isMobile(unitType(moved.type))
   }
 
   /** The time of day that the sky shows, which is also what units see by. */
@@ -364,6 +394,7 @@ export class GameView {
     this.entityRenderer?.invalidate(region)
     this.unitRenderer?.invalidate()
     this.beaconRenderer?.invalidate()
+    this.zonePosts?.invalidate()
   }
 
   /** Finds what was clicked. Things behind a hill don't count. */
@@ -374,13 +405,13 @@ export class GameView {
     const ground = raycastGround(heightmap, origin, direction)
     let hit: (SelectedId & { distance: number }) | undefined
     for (const [kind, renderer] of [
-      ['unit', unitRenderer], ['entity', entityRenderer], ['beacon', beaconRenderer],
+      ['unit', unitRenderer], ['entity', entityRenderer], ['beacon', beaconRenderer], ['zone', this.areZonesShown ? this.zonePosts : undefined],
     ] as const) {
       const found = renderer?.pick(raycaster)
       if (found && (!hit || found.distance < hit.distance)) hit = { ...found, kind }
     }
     // The ground is found less precisely far away.
-    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) return { kind: hit.kind, id: hit.id }
+    if (hit && (!ground || hit.distance <= origin.distanceTo(ground) + 1)) return { kind: hit.kind, id: hit.id, corner: hit.corner }
     if (!ground) return undefined
     let nearest: SelectedId | undefined
     let nearestDistance = PICK_DISTANCE
@@ -397,7 +428,15 @@ export class GameView {
       if (!unitType(unit.type).operatesOn.air) consider({ kind: 'unit', id }, unit)
     }
     for (const [id, beacon] of beacons.entries()) consider({ kind: 'beacon', id }, beacon)
-    return nearest
+    if (nearest || !this.areZonesShown) return nearest
+    // Posts are thin from afar, so these count from farther away then.
+    nearestDistance = Math.max(PICK_DISTANCE, origin.distanceTo(ground) * CORNER_PICK_SHARE)
+    for (const [id, zone] of this.zones?.entries() ?? []) {
+      cornersOf(zone).forEach((at, corner) => consider({ kind: 'zone', id, corner }, at))
+    }
+    if (nearest) return nearest
+    const zone = this.zones?.findAt(ground)
+    return zone === undefined ? undefined : { kind: 'zone', id: zone }
   }
 
   private updateSelection(): void {
@@ -410,9 +449,16 @@ export class GameView {
     const reach = current && this.reachOf(current)
     if (!current || !reach || !this.heightmap) this.selectionRing.hide()
     else {
-      const at = current.kind === 'unit' ? this.poseOf(current.id, current) : current
+      const at = current.kind === 'unit' ? this.poseOf(current.id, current) : positionOf(current)
       this.selectionRing.show(this.heightmap, at, reach, this.rtsCamera.camera)
     }
+    let outline = this.editor.zoneOutline
+    if (outline.length === 0 && current?.kind === 'zone') {
+      const corners = cornersOf(current)
+      outline = [...corners, corners[0]]
+    }
+    if (outline.length < 2 || !this.heightmap) this.zoneLine.hide()
+    else this.zoneLine.show(this.heightmap, outline, this.rtsCamera.camera)
     const route = current?.kind === 'unit' ? this.simulation?.movement.routeOf(current.id) : undefined
     if (!route || current?.kind !== 'unit' || !this.heightmap) this.routeLine.hide()
     else this.routeLine.show(this.heightmap, [this.poseOf(current.id, current), ...route], this.rtsCamera.camera)
@@ -424,6 +470,8 @@ export class GameView {
   private reachOf(selected: Selected): number | undefined {
     if (selected.kind === 'unit') return unitType(selected.type).footprint * 1.4
     if (selected.kind === 'beacon') return 1.5
+    // All of a zone has a line around it instead.
+    if (selected.kind === 'zone') return selected.corner === undefined ? undefined : 1.5
     const box = this.entityRenderer?.modelOf(selected.type)?.geometry.boundingBox
     return box ? Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) * selected.scale : undefined
   }

@@ -20,11 +20,14 @@ reach the dev server, including the source code, so stop it when you are done.
 | Move | Drag with the Move tool, or middle-drag | WASD or arrows |
 | Zoom | Wheel or scroll | |
 | Rotate and tilt | Right-drag, or Alt-drag (Option on a Mac) | Q / E and R / F |
-| Choose a tool | | 1 to 9 and 0, U for Unit, B for Beacon, V for Select, or Esc for Move |
+| Choose a tool | | 1 to 9 and 0, U for Unit, B for Beacon, Z for Zone, V for Select, or Esc for Move |
 | Brush size | | [ and ] |
 | Turn a unit | Drag while placing it | |
 | Move what is selected | Drag it with the Select tool | |
 | Remove what is selected | | Delete |
+| Finish a zone | Click its first corner again, or its last one twice | Enter |
+| Take back a corner of a zone | | Backspace |
+| Move a corner of a zone | Select the zone or the corner, then drag its post | |
 | Undo and redo | | Ctrl+Z and Ctrl+Y (Cmd on a Mac) |
 
 Play starts the game clock, and day and night pass with it. The day length sets the speed of the
@@ -39,7 +42,7 @@ During a game, units make their way to the nearest goal beacon of their team, an
 one to see what it knows, what it is doing and the route it plans, as a yellow line. Red circles on its
 map are places it stays away from because it went in circles there.
 
-The Select tool shows the data of the unit, beacon, tree or rock you click, which updates during a game. Some
+The Select tool shows the data of the unit, beacon, zone, tree or rock you click, which updates during a game. Some
 of it can be changed there, and dragging the thing itself moves it, where there is room. It stays
 selected while you use other tools, until you press Esc.
 
@@ -187,6 +190,12 @@ Conventions and decisions:
   `src/world/beacons.ts`, and aren't things: nothing senses, blocks or damages them. Units always know
   those of their own team, as a heading and distance, and never those of others. Those on the map are
   saved with it, and games can add more.
+- Exclusive zones are polygons where only one team may build, in `src/world/zones.ts`. A zone
+  that loses its third corner is gone. Like beacons they
+  aren't things, and they are saved with the map. Nothing enforces them yet, and units don't know of them.
+  They only show while placing or moving a tower and while drawing or selecting a zone, unless "Always
+  show zones" is ticked. Hidden ones can't be clicked. `src/render/zone-layer.ts` draws them into a texture that the ground and the sea show, with at most 2048
+  pixels along a side.
 - What units want is decided by a strategy, in `src/game/strategies.ts`, from nothing but what they
   know. Strategies are interchangeable. How units then move is in `src/game/movement.ts`, in steps of
   the same length whatever the frame rate. They drive on the ground as it really is, so they can run

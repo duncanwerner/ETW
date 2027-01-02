@@ -5,6 +5,7 @@ import type { GameMap } from './map-store.ts'
 import { createNoise } from './noise.ts'
 import { PathMap } from './paths.ts'
 import { UnitStore } from './units.ts'
+import { ZoneStore } from './zones.ts'
 
 export interface MapShape {
   name: string
@@ -62,5 +63,6 @@ export function emptyMap(heightmap: Heightmap): GameMap {
     paths: new PathMap(heightmap),
     units: new UnitStore(heightmap),
     beacons: new BeaconStore(),
+    zones: new ZoneStore(),
   }
 }
