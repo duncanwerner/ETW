@@ -6,7 +6,7 @@ import type { Unit, UnitStore } from '../world/units.ts'
 import { LAMP_COLOR } from './lamp-light.ts'
 import { lyingRotation } from './lying.ts'
 import { teamColor } from './team-colors.ts'
-import { loadUnitModel, simpleUnitModel, type UnitModel } from './unit-models.ts'
+import { loadUnitModel, simpleUnitModel, type LampSpot, type UnitModel } from './unit-models.ts'
 
 const LEVEL = { slopeX: 0, slopeZ: 0 }
 
@@ -24,7 +24,7 @@ export class UnitRenderer {
   readonly group = new THREE.Group()
   private readonly heightmap: Heightmap
   private readonly units: UnitStore
-  private readonly lampGeometry = new THREE.SphereGeometry(0.35, 10, 8)
+  private readonly lampGeometry = new THREE.SphereGeometry(1, 10, 8)
   private readonly lampMaterial = new THREE.MeshBasicMaterial({ color: LAMP_COLOR })
   /** A glowing ball for every lamp that is on. */
   private lamps: THREE.InstancedMesh | undefined
@@ -90,6 +90,7 @@ export class UnitRenderer {
   private updateLamps(poseOf: PoseOf): void {
     const lit = Array.from(this.units.entries())
       .filter(([, unit]) => unit.lamp && unitType(unit.type).lamp)
+      .flatMap(([id, unit]) => this.lampsOf(unit.type).map((spot) => ({ id, unit, spot })))
     if (lit.length > (this.lamps?.instanceMatrix.count ?? 0)) {
       if (this.lamps) this.group.remove(this.lamps)
       this.lamps?.dispose()
@@ -101,14 +102,20 @@ export class UnitRenderer {
     this.lamps.count = lit.length
     this.lamps.visible = lit.length > 0 // Drawing none would still take a draw call.
     const matrix = new THREE.Matrix4()
-    lit.forEach(([id, unit], i) => {
-      const type = unitType(unit.type)
-      // At the front, a bit below the highest point.
-      const ahead = type.footprint * 0.9
-      const offset = new THREE.Vector3(0, type.height * 0.7, -ahead)
-      this.lamps!.setMatrixAt(i, this.place(unit.type, poseOf(id, unit), matrix).multiply(new THREE.Matrix4().setPosition(offset)))
+    const offset = new THREE.Matrix4()
+    lit.forEach(({ id, unit, spot: { x, y, z, radius } }, i) => {
+      offset.makeScale(radius, radius, radius).setPosition(x, y, z)
+      this.lamps!.setMatrixAt(i, this.place(unit.type, poseOf(id, unit), matrix).multiply(offset))
     })
     this.lamps.instanceMatrix.needsUpdate = true
+  }
+
+  private lampsOf(typeName: string): readonly LampSpot[] {
+    const { lamps } = this.modelOf(typeName)
+    if (lamps) return lamps
+    const { footprint, height } = unitType(typeName)
+    // At the front, a bit below the highest point.
+    return [{ x: 0, y: height * 0.7, z: -footprint * 0.9, radius: 0.35 }]
   }
 
   /** Finds the first unit that a ray hits. */

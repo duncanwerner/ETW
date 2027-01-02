@@ -7,10 +7,25 @@ export interface UnitModel {
   /** From the most to the least detailed. */
   levels: readonly { geometry: THREE.BufferGeometry; /** In meters from the camera. */ upTo: number }[]
   material: THREE.Material
+  /** Where lamps glow when they are on. Missing if the model has no lamps of its own. */
+  lamps?: readonly LampSpot[]
+}
+
+/** In meters, for a unit that faces north. */
+export interface LampSpot {
+  x: number
+  y: number
+  z: number
+  radius: number
 }
 
 /** Models from files, in `public/`. See README.md for how to get them. */
-const FILES: Record<string, { directory: string; levels: { file: string; upTo: number }[]; turn: number }> = {
+const FILES: Record<string, {
+  directory: string
+  levels: { file: string; upTo: number }[]
+  turn: number
+  lamps: LampSpot[]
+}> = {
   auroch: {
     directory: 'placeholder/auroch/',
     levels: [
@@ -19,6 +34,7 @@ const FILES: Record<string, { directory: string; levels: { file: string; upTo: n
       { file: 'lod3.glb', upTo: Infinity },
     ],
     turn: -Math.PI / 2, // It faces west in the file.
+    lamps: [-1.5, 1.5].map((x) => ({ x, y: 1.38, z: -4.1, radius: 0.22 })),
   },
 }
 /** How strongly the color of the team tints all of a model that has textures. */
@@ -93,7 +109,7 @@ export function loadUnitModel(typeName: string): Promise<UnitModel | undefined> 
 
 async function load(typeName: string): Promise<UnitModel | undefined> {
   if (!Object.hasOwn(FILES, typeName)) return undefined
-  const { directory, levels, turn } = FILES[typeName]
+  const { directory, levels, turn, lamps } = FILES[typeName]
   const base = import.meta.env.BASE_URL + directory
   const models = new GLTFLoader()
   const textures = new THREE.TextureLoader()
@@ -111,7 +127,7 @@ async function load(typeName: string): Promise<UnitModel | undefined> {
   // The way around in glTF files.
   color.flipY = team.flipY = false
   color.anisotropy = 4
-  return { levels: geometries, material: createTeamMaterial(color, team) }
+  return { levels: geometries, material: createTeamMaterial(color, team), lamps }
 }
 
 /** A material with the color of the team in the places that the mask gives, and a tint of it elsewhere. */
