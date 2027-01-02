@@ -17,6 +17,7 @@ import { raycastGround } from '../world/raycast.ts'
 import { skyBrightness } from '../world/sun.ts'
 import { DEFAULT_HEMISPHERE, type GameMap, type Hemisphere } from '../world/map-store.ts'
 import { BeaconRenderer } from './beacon-renderer.ts'
+import { Clouds } from './clouds.ts'
 import { Daylight } from './daylight.ts'
 import { EffectsRenderer } from './effects-renderer.ts'
 import { EntityRenderer } from './entity-renderer.ts'
@@ -126,6 +127,7 @@ export class GameView {
   /** Height of a pixel as a share of its distance. */
   private pixelSize = 0
   private readonly daylight = new Daylight()
+  private readonly clouds = new Clouds()
   private readonly sunShadow = new SunShadow(this.daylight.direct)
   private heightmap: Heightmap | undefined
   private hemisphere = DEFAULT_HEMISPHERE
@@ -147,7 +149,7 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group)
+    this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group, this.clouds.mesh)
     this.scene.add(this.selectionRing.mesh, this.routeLine.mesh, this.zoneLine.mesh)
 
     this.rtsCamera = new RtsCamera(canvas)
@@ -223,8 +225,9 @@ export class GameView {
       { heights: this.heightTexture, scorch: this.scorchTexture, paths: this.pathTexture },
       this.editor.outline,
       this.groundOverlay,
+      this.clouds,
     )
-    this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay)
+    this.sea = new Sea(heightmap, this.heightTexture, this.editor.outline, this.groundOverlay, this.clouds)
     this.terrain.showContours = this.showContours
     this.scene.add(this.terrain.group, this.sea.mesh, this.entityRenderer.group, this.unitRenderer.group)
     this.rtsCamera.setMap(heightmap, camera)
@@ -272,6 +275,10 @@ export class GameView {
     this.rtsCamera.stopFollowing()
   }
 
+  setClouds(show: boolean): void {
+    this.clouds.enabled = show
+  }
+
   setContours(show: boolean): void {
     this.showContours = show
     if (this.terrain) this.terrain.showContours = show
@@ -289,6 +296,7 @@ export class GameView {
     this.removeMap()
     this.effectsRenderer.dispose()
     this.groundOverlay.dispose()
+    this.clouds.dispose()
     this.daylight.direct.dispose()
     this.renderer.dispose()
   }
@@ -340,7 +348,7 @@ export class GameView {
       simulation?.update(gameSeconds, this.hourAt, held?.kind === 'unit' ? held.id : undefined)
     } else simulation?.idle(this.hourAt)
     this.updateFollowing(dt)
-    this.updateLight()
+    this.updateLight(dt)
     for (const region of simulation?.scorch.takeChanges() ?? []) {
       updateGridTexture(this.scorchTexture!, region)
     }
@@ -400,13 +408,14 @@ export class GameView {
   private hourAt = (seconds: number): number =>
     this.sunLocked ? this.clock.startHour : this.clock.hourAt(seconds)
 
-  private updateLight(): void {
+  private updateLight(dt: number): void {
     this.daylight.setHour(this.shownHour, this.hemisphere)
     if (!this.heightmap) return
     const { width, depth } = this.heightmap
     const { camera, state } = this.rtsCamera
     const extent = { width, depth, ...this.heightmap.heightRange() }
     this.sunShadow.update(this.daylight.direction, camera, state.distance, extent)
+    this.clouds.update(dt, this.daylight, camera, state.distance, extent)
   }
 
   private explode = ({ x, z }: { x: number; z: number }, radius: number): void => {

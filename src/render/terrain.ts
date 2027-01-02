@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CHUNK_SIZE, type Heightmap } from '../world/heightmap.ts'
 import { BRUSH_OUTLINE_GLSL, type BrushOutline } from './brush-outline.ts'
+import { CLOUD_SHADOW_GLSL, cloudedLights, type Clouds } from './clouds.ts'
 import { GROUND_OVERLAY_GLSL, type GroundOverlay } from './ground-overlay.ts'
 import { setFrustum } from './frustum.ts'
 import { GROUND_SURFACE_GLSL } from './ground-surface.ts'
@@ -45,6 +46,7 @@ export class Terrain {
     textures: TerrainTextures,
     brushOutline: BrushOutline,
     groundOverlay: GroundOverlay,
+    clouds: Clouds,
   ) {
     this.heightmap = heightmap
     this.levels = new TerrainLevels(heightmap)
@@ -54,7 +56,7 @@ export class Terrain {
       }
     }
     this.chunkCount = this.chunks.length
-    this.material = createTerrainMaterial(textures, this.contours, brushOutline, groundOverlay)
+    this.material = createTerrainMaterial(textures, this.contours, brushOutline, groundOverlay, clouds)
     // At the same level of detail, or the ground would cast shadows on itself.
     this.depthMaterial = createTerrainDepthMaterial(textures.heights)
     const grid = (spacing: TerrainSpacing) =>
@@ -211,6 +213,7 @@ function createTerrainMaterial(
   showContours: THREE.IUniform<boolean>,
   brushOutline: BrushOutline,
   groundOverlay: GroundOverlay,
+  clouds: Clouds,
 ): THREE.MeshPhongMaterial {
   const material = new THREE.MeshPhongMaterial({ specular: 0x777777, shininess: 24 })
   const { noise, bumps } = groundTextures()
@@ -221,7 +224,7 @@ function createTerrainMaterial(
     shader.uniforms.showContours = showContours
     shader.uniforms.groundNoise = { value: noise }
     shader.uniforms.groundBumps = { value: bumps }
-    Object.assign(shader.uniforms, brushOutline.uniforms, groundOverlay.uniforms)
+    Object.assign(shader.uniforms, brushOutline.uniforms, groundOverlay.uniforms, clouds.uniforms)
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -262,6 +265,7 @@ function createTerrainMaterial(
         ${GROUND_OVERLAY_GLSL}
         ${GROUND_SURFACE_GLSL}
         ${LAMP_LIGHT_GLSL}
+        ${CLOUD_SHADOW_GLSL}
 
         // Coverage of lines at every multiple of interval, halfWidth in pixels.
         // Fades out where lines would be too close together to tell apart.
@@ -297,6 +301,7 @@ function createTerrainMaterial(
         '#include <emissivemap_fragment>',
         'totalEmissiveRadiance += diffuseColor.rgb * lampLightAt(vPosition);',
       )
+      .replace('#include <lights_fragment_begin>', cloudedLights('vec3(vPosition.x, vGround.x, vPosition.y)'))
       .replace('#include <specularmap_fragment>', 'float specularStrength = surface.shine;')
       .replace(
         '#include <normal_fragment_maps>',

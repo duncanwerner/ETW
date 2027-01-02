@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CHUNK_SIZE, SEA_LEVEL, type Heightmap } from '../world/heightmap.ts'
 import { BRUSH_OUTLINE_GLSL, type BrushOutline } from './brush-outline.ts'
+import { CLOUD_SHADOW_GLSL, cloudedLights, type Clouds } from './clouds.ts'
 import { GROUND_OVERLAY_GLSL, type GroundOverlay } from './ground-overlay.ts'
 import { HEIGHT_GLSL } from './height-texture.ts'
 
@@ -17,10 +18,11 @@ export class Sea {
     heightTexture: THREE.DataTexture,
     brushOutline: BrushOutline,
     groundOverlay: GroundOverlay,
+    clouds: Clouds,
   ) {
     this.mesh = new THREE.Mesh(
       createSeaGeometry(heightmap),
-      createSeaMaterial(heightTexture, this.time, brushOutline, groundOverlay),
+      createSeaMaterial(heightTexture, this.time, brushOutline, groundOverlay, clouds),
     )
     this.mesh.position.y = SEA_LEVEL
     this.mesh.receiveShadow = true
@@ -69,6 +71,7 @@ function createSeaMaterial(
   time: THREE.IUniform<number>,
   brushOutline: BrushOutline,
   groundOverlay: GroundOverlay,
+  clouds: Clouds,
 ): THREE.MeshPhongMaterial {
   const material = new THREE.MeshPhongMaterial({
     specular: 0x23282b,
@@ -79,7 +82,7 @@ function createSeaMaterial(
   material.onBeforeCompile = (shader) => {
     shader.uniforms.heightTexture = { value: heightTexture }
     shader.uniforms.time = time
-    Object.assign(shader.uniforms, brushOutline.uniforms, groundOverlay.uniforms)
+    Object.assign(shader.uniforms, brushOutline.uniforms, groundOverlay.uniforms, clouds.uniforms)
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -104,6 +107,7 @@ function createSeaMaterial(
         ${HEIGHT_GLSL}
         ${BRUSH_OUTLINE_GLSL}
         ${GROUND_OVERLAY_GLSL}
+        ${CLOUD_SHADOW_GLSL}
 
         float smoothHeightAt(vec2 p) {
           ivec2 i = ivec2(floor(p));
@@ -133,6 +137,10 @@ function createSeaMaterial(
         // Where the water hides them, draw them on the surface instead.
         diffuseColor.rgb = applyGroundOverlay(diffuseColor.rgb, vGround);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), brushLine(vGround));`,
+      )
+      .replace(
+        '#include <lights_fragment_begin>',
+        cloudedLights(`vec3(vGround.x, ${SEA_LEVEL.toFixed(1)}, vGround.y)`),
       )
       .replace(
         '#include <normal_fragment_maps>',

@@ -58,6 +58,7 @@ function App() {
 
   const settings = loadSettings({
     showContours: true,
+    showClouds: true,
     showZones: false,
     brush: { tool: null, radius: 25, strength: 0.25, eraseDensity: 1, removePath: false, pathDensity: 0.8 },
     scatter: { type: ENTITY_TYPES[0].name, spacing: 8, density: 1, variation: 0.25 },
@@ -338,6 +339,7 @@ function App() {
     updateZone({})
     updateOverlay({})
     view.setContours(settings.showContours)
+    view.setClouds(settings.showClouds)
     view.alwaysShowZones = settings.showZones
     view.sunLocked = settings.lockSun
     void loadMap()
@@ -366,6 +368,11 @@ function App() {
   const toggleZones = (show: boolean) => {
     settings.showZones = show
     if (view) view.alwaysShowZones = show
+  }
+
+  const toggleClouds = (show: boolean) => {
+    settings.showClouds = show
+    view?.setClouds(show)
   }
 
   const toggleContours = (show: boolean) => {
@@ -416,6 +423,14 @@ function App() {
             onChange={(e) => toggleContours(e.currentTarget.checked)}
           />
           Contours (5m / 25m)
+        </label>
+        <label class="toggle" title="The clouds fade as you zoom in, but their shadows stay">
+          <input
+            type="checkbox"
+            checked={settings.showClouds}
+            onChange={(e) => toggleClouds(e.currentTarget.checked)}
+          />
+          Clouds
         </label>
         <label class="toggle" title="Otherwise they only show while you place a tower or work on zones">
           <input
