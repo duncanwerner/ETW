@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LocalMaps } from '../src/game/local-map.ts'
-import { Movement, turnBetween, type Collision } from '../src/game/movement.ts'
+import { Movement, STEP, turnBetween, type Collision } from '../src/game/movement.ts'
+import { Sensing } from '../src/game/sensing.ts'
 import { SightGrid } from '../src/game/sight-grid.ts'
 import { seekGoal, type Strategy } from '../src/game/strategies.ts'
 import { GroundGrid } from '../src/world/ground-grid.ts'
@@ -22,6 +23,7 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
   const movement = new Movement({ grid, beacons: map.beacons, maps }, strategy, (one) => collisions.push(one))
   const { units, beacons, entities } = map
   const all = { x0: 0, z0: 0, x1: 127, z1: 127 }
+  const sensing = new Sensing(grid, maps)
   let now = 0
   return {
     ...map, grid, maps, movement, collisions,
@@ -36,10 +38,12 @@ function setup(height: (x: number, z: number) => number = () => 10, strategy: St
     },
     goal: (x: number, z: number, team = 'red') => beacons.add({ type: 'goal', team, x, z }),
     /** Lets time pass in frames, and looks at every one of them. */
-    run: (seconds: number, { frame = 1 / 60, held = undefined as number | undefined, each = () => {} } = {}) => {
+    run: (seconds: number, { frame = 1 / 60, held = undefined as number | undefined, each = () => {}, senses = false } = {}) => {
       for (let i = Math.round(seconds / frame); i > 0; i--) {
         now += frame
         movement.update(frame, now, held)
+        maps.update(now)
+        if (senses) sensing.update(now)
         each()
       }
     },
@@ -83,7 +87,7 @@ test('vehicles take time to turn and to get going', () => {
   const { units, add, goal, run } = setup()
   const tank = add('tank', 100, 100, NORTH)
   goal(100, 200)
-  run(1)
+  run(1 + STEP) // It plans first.
   assert.ok(Math.abs(Math.abs(turnBetween(NORTH, units.get(tank)!.heading)) - Math.PI / 4) < 0.01)
   assert.deepEqual([units.get(tank)!.x, units.get(tank)!.z], [100, 100], 'it turns on the spot first')
   run(4)
@@ -97,19 +101,27 @@ test('vehicles take time to turn and to get going', () => {
   assert.ok(boats.distance(boat, 100, 200) < 12)
 })
 
-test('a unit stops at what it did not know of, and then knows', () => {
-  const { units, maps, movement, collisions, add, addEntity, goal, run } = setup()
+test('a unit that runs into what it did not know of then goes around it', () => {
+  const { units, maps, movement, collisions, add, addEntity, goal, run, distance } = setup()
   const tank = add('tank', 60, 101)
   addEntity('medium rock', 101, 101)
   goal(200, 101)
   assert.equal(maps.of(tank)!.groundAt(99, 101), undefined)
-  run(20)
-  const { x, speed } = units.get(tank)!
-  assert.ok(x > 90 && x + 2.5 <= 98.01, `stopped at ${x}`)
-  assert.ok(speed < 0.2)
-  assert.deepEqual(collisions, [{ id: tank, obstacle: 'medium rock' }], 'only once')
-  assert.equal(movement.describe(tank), 'Blocked: medium rock')
-  assert.equal(maps.of(tank)!.groundAt(99, 101)?.isObstacle, true)
+  let isHit = false
+  run(60, {
+    each: () => {
+      if (isHit || collisions.length === 0) return
+      isHit = true
+      const { x, speed } = units.get(tank)!
+      assert.ok(x > 90 && x + 2.5 <= 98.01, `stopped at ${x}`)
+      assert.equal(speed, 0)
+      assert.equal(movement.describe(tank), 'Blocked: medium rock')
+      assert.equal(maps.of(tank)!.groundAt(99, 101)?.isObstacle, true)
+    },
+  })
+  assert.ok(isHit)
+  assert.ok(collisions.length <= 4, `it feels its way around in ${collisions.length}`)
+  assert.ok(distance(tank, 200, 101) <= 10)
 })
 
 test('cliffs and water stop those that they are too much for', () => {
@@ -119,14 +131,10 @@ test('cliffs and water stop those that they are too much for', () => {
   const boat = shore.add('boat', 200, 180, -EAST, 'blue')
   shore.goal(220, 60)
   shore.goal(40, 180, 'blue')
-  shore.run(40)
+  shore.run(40, { senses: true })
   assert.ok(shore.units.get(tank)!.x < 122)
-  assert.match(shore.movement.describe(tank)!, /Blocked: too (steep|deep)/)
-  assert.match(shore.movement.describe(boat)!, /Blocked: too shallow/)
+  assert.ok(shore.units.get(boat)!.x > 118)
   assert.ok(shore.distance(hovercraft, 220, 60) <= 12)
-  const x = shore.units.get(tank)!.x + 1
-  const known = [1, 2].some((ahead) => shore.maps.of(tank)!.problemAt(x + ahead - 1, 60, unitType('tank')))
-  assert.ok(known, 'and the map shows it')
 })
 
 test('climbing is slow and paths are fast', () => {
@@ -218,4 +226,29 @@ test('what units do is up to their strategy, which only sees what they know', ()
   run(40)
   assert.ok(distance(tank, 20, 100) <= 5)
   assert.deepEqual([...seen].sort(), ['beacons', 'map', 'now', 'self'])
+})
+
+test('units drive around what they see, without touching it', () => {
+  for (const type of ['infantry', 'tank', 'hovercraft']) {
+    const { add, addEntity, goal, run, distance, collisions } = setup()
+    const id = add(type, 40, 101)
+    for (let z = 81; z <= 121; z += 4) addEntity('medium rock', 101, z)
+    goal(180, 101)
+    run(100, { senses: true })
+    assert.ok(distance(id, 180, 101) <= 10, type)
+    assert.deepEqual(collisions, [], type)
+  }
+})
+
+test('boats get off the shore again', () => {
+  const collisionsWith = (senses: boolean, seconds: number) => {
+    const { add, goal, run, distance, collisions } = setup((x, z) => (x > 110 && x < 130 && z > 70 && z < 130 ? 5 : -10))
+    const boat = add('boat', 60, 100)
+    goal(200, 100)
+    run(seconds, { senses })
+    assert.ok(distance(boat, 200, 100) <= 12, `senses: ${senses}`)
+    return collisions.length
+  }
+  assert.ok(collisionsWith(false, 300) > 0, 'it has to feel its way around')
+  assert.equal(collisionsWith(true, 60), 0)
 })

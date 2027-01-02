@@ -27,6 +27,8 @@ const OBSTACLE = [214, 142, 54] as const
 const TOO_DEEP = [38, 84, 128] as const
 /** Too steep, or too shallow for a boat. */
 const IMPASSABLE = [122, 58, 50] as const
+/** As in the world. */
+const ROUTE = '#ffd34d'
 const UNKNOWN_TEAM = '#e6e9ed'
 /** Most beacons to list. All are on the map. */
 const MAX_LISTED = 6
@@ -121,7 +123,7 @@ function describeBeacons({ beacons, yaw }: LocalMapState): BeaconRow[] {
 }
 
 /** Draws the map and returns a summary of it. */
-function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: LocalMapState): string {
+function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw, route }: LocalMapState): string {
   const context = canvas.getContext('2d')
   if (!context) return ''
   const { corner } = map
@@ -170,6 +172,14 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: Local
   for (const meters of [MAP_REACH / 2, MAP_REACH]) {
     context.beginPath()
     context.arc(x, y, meters * PIXELS_PER_METER, 0, 2 * Math.PI)
+    context.stroke()
+  }
+  if (route) {
+    context.strokeStyle = ROUTE
+    context.lineWidth = 4
+    context.beginPath()
+    context.moveTo(x, y)
+    for (const point of route) context.lineTo(...toPixels(point))
     context.stroke()
   }
   for (const contact of map.contacts.values()) drawContact(context, contact, now, yaw, toPixels)

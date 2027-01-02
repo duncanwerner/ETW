@@ -13,7 +13,7 @@ export interface Unit {
   z: number
   /** Where it faces, in radians clockwise from north. */
   heading: number
-  /** In meters per second, toward its heading. */
+  /** In meters per second, toward its heading. Below 0 when it backs up. */
   speed: number
   /** Its condition, from 1 when intact to 0 when destroyed. */
   integrity: number

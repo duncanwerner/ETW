@@ -32,6 +32,7 @@ import { EntityRenderer } from './entity-renderer.ts'
 import { createGridTexture, createSmoothTexture, updateGridTexture } from './grid-texture.ts'
 import { GroundOverlay } from './ground-overlay.ts'
 import { RtsCamera } from './rts-camera.ts'
+import { RouteLine } from './route-line.ts'
 import { SelectionRing } from './selection-ring.ts'
 import { Sea } from './sea.ts'
 import { SunShadow } from './sun-shadow.ts'
@@ -61,6 +62,8 @@ export interface LocalMapState {
   yaw: number
   /** What the unit is doing, in words. Only during a game. */
   activity: string | undefined
+  /** The points that it plans to go through. */
+  route: readonly { x: number; z: number }[] | undefined
 }
 
 export interface RenderStats {
@@ -116,6 +119,7 @@ export class GameView {
   private entityRenderer: EntityRenderer | undefined
   private readonly effectsRenderer = new EffectsRenderer()
   private readonly selectionRing = new SelectionRing()
+  private readonly routeLine = new RouteLine()
   private terrain: Terrain | undefined
   private sea: Sea | undefined
   private showContours = false
@@ -140,7 +144,8 @@ export class GameView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.scene.background = new THREE.Color(0x10151c)
 
-    this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group, this.selectionRing.mesh)
+    this.scene.add(this.daylight.direct, this.daylight.ambient, this.effectsRenderer.group)
+    this.scene.add(this.selectionRing.mesh, this.routeLine.mesh)
 
     this.rtsCamera = new RtsCamera(canvas)
     this.editor = new TerrainEditor(canvas, this.rtsCamera.camera, {
@@ -238,6 +243,7 @@ export class GameView {
       now: this.clock.seconds,
       yaw: this.rtsCamera.state.yaw,
       activity: this.movement?.describe(id),
+      route: this.movement?.routeOf(id),
     }
   }
 
@@ -261,6 +267,7 @@ export class GameView {
     this.editor.dispose()
     this.selection.dispose()
     this.selectionRing.dispose()
+    this.routeLine.dispose()
     this.removeMap()
     this.effectsRenderer.dispose()
     this.groundOverlay.dispose()
@@ -437,6 +444,9 @@ export class GameView {
       const at = current.kind === 'unit' ? this.poseOf(current.id, current) : current
       this.selectionRing.show(this.heightmap, at, reach, this.rtsCamera.camera)
     }
+    const route = current?.kind === 'unit' ? this.movement?.routeOf(current.id) : undefined
+    if (!route || current?.kind !== 'unit' || !this.heightmap) this.routeLine.hide()
+    else this.routeLine.show(this.heightmap, [this.poseOf(current.id, current), ...route], this.rtsCamera.camera)
   }
 
   private poseOf: PoseOf = (id, unit) => this.movement?.poseOf(id, unit) ?? unit

@@ -167,6 +167,10 @@ Conventions and decisions:
   know. Strategies are interchangeable. How units then move is in `src/game/movement.ts`, in steps of
   the same length whatever the frame rate. They drive on the ground as it really is, so they can run
   into what they didn't know of, which stops them and goes on their map.
+- Units plan their routes in `src/game/route.ts`, by travel time on their own map. Unknown ground counts
+  as level and passable. They plan again when something turns out to be in the way, and now and then to
+  see whether there is a quicker way. How much is searched in each step is limited, so some units may
+  have to wait a moment for their turn.
 - A team is just a name. Units are saved with the map.
 - An entity's strength is its resistance to a hit, and its integrity is its current condition. Both
   range from 0 to 1.

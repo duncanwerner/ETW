@@ -14,6 +14,8 @@ export const GROUND_LASTS = 120
 export const CONTACT_LASTS = 30
 /** For this long, a rougher look that agrees doesn't replace what is known of a unit's integrity. */
 const INTEGRITY_LASTS = 10
+/** Units drop old contacts in turns, and it is the turn of each once in this many frames. */
+const FORGETTING_TURNS = 20
 
 /** Something a unit believes, and when it was seen, in seconds of game time. */
 export interface Fact<T> {
@@ -147,6 +149,30 @@ export class LocalMap {
     return groundProblem(type, this.shape, place)
   }
 
+  /**
+   * What stops units of a type at a position in meters, as far as is known and
+   * still trusted. Obstacles stop any part of a unit, and ground only its center.
+   */
+  barrierAt(x: number, z: number, type: UnitType, now: number): 'obstacle' | 'ground' | undefined {
+    const place = this.find(x, z)
+    if (place === undefined || now - this.seenAt[place] >= GROUND_LASTS) return undefined
+    if (this.obstacles[place] === 1) return 'obstacle'
+    return groundProblem(type, this.shape, place) && 'ground'
+  }
+
+  /** The average height of the cell at a position in meters, if it is known and still trusted. */
+  heightAt(x: number, z: number, now: number): number | undefined {
+    const place = this.find(x, z)
+    if (place === undefined || now - this.seenAt[place] >= GROUND_LASTS) return undefined
+    return (this.shape.lowestHeight(place) + this.shape.highestHeight(place)) / 2
+  }
+
+  /** Whether a position in meters is known to be on a path, and that is still trusted. */
+  isOnPath(x: number, z: number, now: number): boolean {
+    const place = this.find(x, z)
+    return place !== undefined && this.paths[place] === 1 && now - this.pathSeenAt[place] < GROUND_LASTS
+  }
+
   /** Records whether the cell at a position in meters is on a path. */
   seePath(x: number, z: number, isPath: boolean, seenAt: number): void {
     const place = this.find(x, z)
@@ -198,6 +224,7 @@ export class LocalMap {
 export class LocalMaps {
   private readonly units: UnitStore
   private readonly maps = new Map<number, LocalMap>()
+  private turn = 0
 
   constructor(units: UnitStore) {
     this.units = units
@@ -214,6 +241,7 @@ export class LocalMaps {
 
   /** Call every frame with the seconds of game time since the start. */
   update(now: number): void {
+    this.turn = (this.turn + 1) % FORGETTING_TURNS
     for (const [id, map] of this.maps) {
       const unit = this.units.get(id)
       if (!unit) {
@@ -221,7 +249,7 @@ export class LocalMaps {
         continue
       }
       map.moveTo(unit.x, unit.z)
-      map.forgetContacts(now)
+      if (id % FORGETTING_TURNS === this.turn) map.forgetContacts(now)
     }
   }
 }
