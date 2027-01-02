@@ -1,4 +1,5 @@
 import { CELL_SIZE } from '../world/ground-grid.ts'
+import type { IntegrityRange } from '../world/sensors.ts'
 import type { UnitStore } from '../world/units.ts'
 
 /** How far a unit's map reaches in each direction, in meters. */
@@ -9,6 +10,8 @@ export const MAP_SIDE = (2 * MAP_REACH) / CELL_SIZE
 /** Seconds of game time until what was seen is no longer trusted at all. */
 export const GROUND_LASTS = 120
 export const CONTACT_LASTS = 30
+/** For this long, a rougher look that agrees doesn't replace what is known of a unit's integrity. */
+const INTEGRITY_LASTS = 10
 
 /** Something a unit believes, and when it was seen, in seconds of game time. */
 export interface Fact<T> {
@@ -27,6 +30,7 @@ export interface Contact {
   velocity?: Fact<{ x: number; z: number }>
   type?: Fact<string>
   team?: Fact<string>
+  integrity?: Fact<IntegrityRange>
 }
 
 /** What a sensor finds out about a unit at one moment. It may not tell everything. */
@@ -35,6 +39,7 @@ export interface Sighting {
   velocity?: { x: number; z: number }
   type?: string
   team?: string
+  integrity?: IntegrityRange
 }
 
 /** How far something seen earlier can be trusted, from 1 at first to 0. */
@@ -129,13 +134,14 @@ export class LocalMap {
   }
 
   /** Adds what was found out about another unit to what is known of it already. */
-  seeUnit(id: number, { position, velocity, type, team }: Sighting, seenAt: number): void {
+  seeUnit(id: number, { position, velocity, type, team, integrity }: Sighting, seenAt: number): void {
     const known = this.contacts.get(id)
     this.contacts.set(id, {
       position: newer(known?.position, position, seenAt)!,
       velocity: newer(known?.velocity, velocity, seenAt),
       type: newer(known?.type, type, seenAt),
       team: newer(known?.team, team, seenAt),
+      integrity: newerIntegrity(known?.integrity, integrity, seenAt),
     })
   }
 
@@ -203,4 +209,16 @@ function placeOf(column: number, row: number): number {
 function newer<T>(known: Fact<T> | undefined, value: T | undefined, seenAt: number): Fact<T> | undefined {
   if (value === undefined || (known && known.seenAt > seenAt)) return known
   return { value, seenAt }
+}
+
+/** Like newer(), but keeps what is known more exactly for a while, if the new range fits it. */
+function newerIntegrity(
+  known: Fact<IntegrityRange> | undefined,
+  range: IntegrityRange | undefined,
+  seenAt: number,
+): Fact<IntegrityRange> | undefined {
+  const isRougher =
+    known && range && range.low <= known.value.low && range.high >= known.value.high &&
+    range.high - range.low > known.value.high - known.value.low
+  return isRougher && seenAt - known.seenAt < INTEGRITY_LASTS ? known : newer(known, range, seenAt)
 }

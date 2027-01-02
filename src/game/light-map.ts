@@ -75,7 +75,7 @@ export class LightMap {
     const { lamp } = unitType(unit.type)
     if (!lamp) return
     // Light is stopped by the same things as vision.
-    const beam = beamOf({ ...lamp, kind: 'vision', typeRange: 0, teamRange: 0 }, unit.heading, 0, 0)
+    const beam = beamOf({ ...lamp, kind: 'vision', typeRange: 0, teamRange: 0, integrityRange: 0 }, unit.heading, 0, 0)
     const own = grid.cellAt(unit.x, unit.z)
     const cells: number[] = []
     const amounts: number[] = []

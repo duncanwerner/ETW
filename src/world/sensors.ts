@@ -19,6 +19,8 @@ export interface Sensor {
   /** How near another unit must be to tell its type and its team, in meters. 0 if it never can. */
   typeRange: number
   teamRange: number
+  /** The same for how damaged it is. See estimateIntegrity(). */
+  integrityRange: number
 }
 
 /** A light of a unit type. Angles are as for sensors. It only works while the unit has it on. */
@@ -30,10 +32,33 @@ export type Lamp = Pick<Sensor, 'range' | 'fieldOfView' | 'direction'>
  */
 export const SENSOR_KINDS: Record<
   SensorKind,
-  { seesThroughTrees: boolean; needsLight: boolean; seesPaths: boolean }
+  {
+    seesThroughTrees: boolean
+    needsLight: boolean
+    seesPaths: boolean
+    /** How many levels of damage it can tell apart up close. */
+    integrityLevels: number
+  }
 > = {
-  vision: { seesThroughTrees: false, needsLight: true, seesPaths: true },
-  lidar: { seesThroughTrees: true, needsLight: false, seesPaths: false },
+  vision: { seesThroughTrees: false, needsLight: true, seesPaths: true, integrityLevels: 4 },
+  lidar: { seesThroughTrees: true, needsLight: false, seesPaths: false, integrityLevels: 10 },
+}
+
+/** What is known of the integrity of a unit: it is somewhere in between, from 0 to 1. */
+export interface IntegrityRange {
+  low: number
+  high: number
+}
+
+/**
+ * What a sensor makes of an integrity. The truth is always within the result,
+ * which is twice as wide in the farther half of the distance that it works at.
+ */
+export function estimateIntegrity(sensor: Sensor, integrity: number, distance: number, maxDistance: number): IntegrityRange {
+  const { integrityLevels } = SENSOR_KINDS[sensor.kind]
+  const levels = distance > maxDistance / 2 ? integrityLevels / 2 : integrityLevels
+  const level = Math.min(Math.floor(integrity * levels), levels - 1)
+  return { low: level / levels, high: (level + 1) / levels }
 }
 
 /** The cone that a sensor covers in the world, at one moment or over a while. */

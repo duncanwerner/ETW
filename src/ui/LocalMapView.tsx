@@ -26,6 +26,7 @@ const OBSTACLE = [214, 142, 54] as const
 const UNKNOWN_TEAM = '#e6e9ed'
 /** Most beacons to list. All are on the map. */
 const MAX_LISTED = 6
+const BAR_WIDTH = 30
 const WHITE = new Color(0xffffff)
 /** Like the needle of the compass. */
 const NORTH = '#ff6b57'
@@ -158,7 +159,7 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: Local
     context.arc(x, y, meters * PIXELS_PER_METER, 0, 2 * Math.PI)
     context.stroke()
   }
-  for (const contact of map.contacts.values()) drawContact(context, contact, now, toPixels)
+  for (const contact of map.contacts.values()) drawContact(context, contact, now, yaw, toPixels)
 
   context.globalAlpha = 1
   context.save()
@@ -202,11 +203,15 @@ function draw(canvas: HTMLCanvasElement, { map, unit, beacons, now, yaw }: Local
   return `${share}% of the ground, ${count} ${count === 1 ? 'contact' : 'contacts'}`
 }
 
-/** A dot, with a line to where it would be in 2 seconds if its velocity is known. */
+/**
+ * A dot, with a line to where it would be in 2 seconds if its velocity is known.
+ * A bar below shows its integrity: solid as far as it is certain, and pale for what it may be.
+ */
 function drawContact(
   context: CanvasRenderingContext2D,
-  { position, velocity, team }: Contact,
+  { position, velocity, team, integrity }: Contact,
   now: number,
+  yaw: number,
   toPixels: (point: { x: number; z: number }) => readonly [number, number],
 ): void {
   const [x, y] = toPixels(position.value)
@@ -227,4 +232,19 @@ function drawContact(
   // Hollow while it isn't known whose side it is on.
   if (team) context.fill()
   else context.stroke()
+  if (!integrity) return
+  const { low, high } = integrity.value
+  const bar = (share: number, color: string) => {
+    context.fillStyle = color
+    context.fillRect(-BAR_WIDTH / 2, 12, BAR_WIDTH * share, 6)
+  }
+  const hue = 60 * (low + high) // From red to green.
+  // Level on the screen, though the map is turned.
+  context.save()
+  context.translate(x, y)
+  context.rotate(-yaw)
+  bar(1, '#000000')
+  bar(high, `hsl(${hue} 70% 32%)`)
+  bar(low, `hsl(${hue} 80% 55%)`)
+  context.restore()
 }

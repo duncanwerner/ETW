@@ -104,3 +104,20 @@ test('paths are known apart from the rest of the ground', () => {
   map.moveTo(100, 100)
   assert.equal(map.pathAt(110, 100), undefined)
 })
+
+test('a rougher look does not replace a finer one that it agrees with, for a while', () => {
+  const map = new LocalMap(100, 100)
+  const see = (low: number, high: number, at: number) =>
+    map.seeUnit(7, { position: { x: 110, z: 100 }, integrity: { low, high } }, at)
+  const known = () => map.contacts.get(7)?.integrity?.value
+  see(0.6, 0.7, 0)
+  see(0.5, 0.75, 1)
+  assert.deepEqual(known(), { low: 0.6, high: 0.7 })
+  see(0.25, 0.5, 2)
+  assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'it disagrees')
+  see(0.3, 0.4, 3)
+  see(0.25, 0.5, 20)
+  assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'the finer one is old')
+  see(0.3, 0.4, 5)
+  assert.deepEqual(known(), { low: 0.25, high: 0.5 }, 'late news')
+})

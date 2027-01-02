@@ -147,7 +147,8 @@ Conventions and decisions:
   less as it ages. The maps start empty and aren't saved.
 - Sensors are part of a unit's type: kinds are in `src/world/sensors.ts`. Trees stop vision but not
   lidar, and ground, rocks and towers stop both. Nearer units tell more: first a position, then a
-  type, then a team, which lidar never tells.
+  type, then a team, which lidar never tells. Both can judge its integrity, as a range that
+  holds the truth: lidar more finely, and both more roughly from farther away.
 - Each sensor has a narrow field of view and points in its own direction, relative to where the unit
   faces. It can also sweep, within bounds or all around. Units don't see what no sensor points at.
 - Vision needs light. By moonlight it reaches a fifth as far, and so does telling types and teams apart.

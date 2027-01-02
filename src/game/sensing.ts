@@ -1,4 +1,4 @@
-import type { Beam } from '../world/sensors.ts'
+import { estimateIntegrity, type Beam, type IntegrityRange } from '../world/sensors.ts'
 import { CELL_SIZE } from '../world/ground-grid.ts'
 import type { Unit, UnitStore } from '../world/units.ts'
 import { MAP_REACH, type LocalMaps } from './local-map.ts'
@@ -106,19 +106,29 @@ export class Sensing {
     id: number,
     beams: readonly Beam[],
     otherId: number,
-    { x, z, type, team }: Readonly<Unit>,
+    { x, z, type, team, integrity }: Readonly<Unit>,
     distance: number,
     isLit: boolean,
     now: number,
   ): void {
     if (beams.length === 0) return
     // Details are as hard to tell in the dark as anything else. A lamp only gives away that it is there.
-    const isWithin = (key: 'typeRange' | 'teamRange') =>
-      beams.some(({ sensor, reach }) => distance <= sensor[key] * (isLit ? 1 : reach / sensor.range))
+    type Detail = 'typeRange' | 'teamRange' | 'integrityRange'
+    const reachFor = ({ sensor, reach }: Beam, detail: Detail) => sensor[detail] * (isLit ? 1 : reach / sensor.range)
+    const isWithin = (detail: Detail) => beams.some((beam) => distance <= reachFor(beam, detail))
+    // The sensor that can tell most exactly decides.
+    let damage: IntegrityRange | undefined
+    for (const beam of beams) {
+      const farthest = reachFor(beam, 'integrityRange')
+      if (distance > farthest) continue
+      const estimate = estimateIntegrity(beam.sensor, integrity, distance, farthest)
+      if (!damage || estimate.high - estimate.low < damage.high - damage.low) damage = estimate
+    }
     const sighting = {
       position: { x, z },
       type: isWithin('typeRange') ? type : undefined,
       team: isWithin('teamRange') ? team : undefined,
+      integrity: damage,
     }
     this.maps.of(id)?.seeUnit(otherId, sighting, now)
   }

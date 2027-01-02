@@ -53,7 +53,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     sensors: [
       {
         kind: 'vision', range: 100, fieldOfView: 60, direction: 0,
-        sweep: { angle: 360, period: 8 }, typeRange: 60, teamRange: 40,
+        sweep: { angle: 360, period: 8 }, typeRange: 60, teamRange: 40, integrityRange: 50,
       },
     ],
     lamp: { range: 50, fieldOfView: 360, direction: 0 },
@@ -68,7 +68,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     sensors: [
       {
         kind: 'vision', range: 60, fieldOfView: 60, direction: 0,
-        sweep: { angle: 60, period: 4 }, typeRange: 40, teamRange: 25,
+        sweep: { angle: 60, period: 4 }, typeRange: 40, teamRange: 25, integrityRange: 30,
       },
     ],
     lamp: { range: 25, fieldOfView: 40, direction: 0 },
@@ -81,10 +81,10 @@ export const UNIT_TYPES: readonly UnitType[] = [
     strength: 0.7, combustible: false, footprint: 2.5, tilts: true,
     height: 2.4, eyeHeight: 2.4,
     sensors: [
-      { kind: 'vision', range: 80, fieldOfView: 50, direction: 0, typeRange: 50, teamRange: 35 },
+      { kind: 'vision', range: 80, fieldOfView: 50, direction: 0, typeRange: 50, teamRange: 35, integrityRange: 40 },
       {
         kind: 'lidar', range: 50, fieldOfView: 15, direction: 0,
-        sweep: { angle: 360, period: 4 }, typeRange: 30, teamRange: 0,
+        sweep: { angle: 360, period: 4 }, typeRange: 30, teamRange: 0, integrityRange: 30,
       },
     ],
     lamp: { range: 60, fieldOfView: 50, direction: 0 },
@@ -97,7 +97,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     strength: 0.4, combustible: true, footprint: 2.5, tilts: true,
     height: 2.7, eyeHeight: 2.2,
     sensors: [
-      { kind: 'vision', range: 80, fieldOfView: 60, direction: 0, typeRange: 50, teamRange: 35 },
+      { kind: 'vision', range: 80, fieldOfView: 60, direction: 0, typeRange: 50, teamRange: 35, integrityRange: 40 },
     ],
     lamp: { range: 60, fieldOfView: 50, direction: 0 },
   },
@@ -111,7 +111,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     sensors: [
       {
         kind: 'vision', range: 100, fieldOfView: 60, direction: 0,
-        sweep: { angle: 120, period: 6 }, typeRange: 60, teamRange: 40,
+        sweep: { angle: 120, period: 6 }, typeRange: 60, teamRange: 40, integrityRange: 50,
       },
     ],
     lamp: { range: 70, fieldOfView: 50, direction: 0 },
@@ -124,7 +124,7 @@ export const UNIT_TYPES: readonly UnitType[] = [
     strength: 0.3, combustible: true, footprint: 3, tilts: false,
     height: 1.5, eyeHeight: 0,
     sensors: [
-      { kind: 'vision', range: 100, fieldOfView: 60, direction: 0, typeRange: 60, teamRange: 40 },
+      { kind: 'vision', range: 100, fieldOfView: 60, direction: 0, typeRange: 60, teamRange: 40, integrityRange: 50 },
     ],
     lamp: { range: 70, fieldOfView: 40, direction: 0 },
   },

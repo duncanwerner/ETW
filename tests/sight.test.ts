@@ -7,7 +7,7 @@ import { hasLineOfSight, observerFor, sensorCoverage, sightBetween, sweep, type 
 import { SightGrid } from '../src/game/sight-grid.ts'
 import { Heightmap } from '../src/world/heightmap.ts'
 import { emptyMap } from '../src/world/maps.ts'
-import { beamOf, covers, type Beam, type Sensor, type SensorKind } from '../src/world/sensors.ts'
+import { beamOf, covers, estimateIntegrity, type Beam, type Sensor, type SensorKind } from '../src/world/sensors.ts'
 import { lightAt, MOONLIGHT } from '../src/world/sun.ts'
 
 const ALL = { x0: 0, z0: 0, x1: 127, z1: 127 }
@@ -46,7 +46,7 @@ function setup(height: (x: number, z: number) => number = () => 10) {
 }
 
 const sensor = (kind: SensorKind, fieldOfView = 360, range = 100): Sensor => ({
-  kind, range, fieldOfView, direction: 0, typeRange: 0, teamRange: 0,
+  kind, range, fieldOfView, direction: 0, typeRange: 0, teamRange: 0, integrityRange: 0,
 })
 const observer = (x: number, z: number, eye: number, ...sensors: Sensor[]): Observer => ({
   id: -1, x, z, eye, top: eye, beams: sensors.map((one) => beamOf(one, NORTH, 0, 0)), isLit: false, hasLampOn: false,
@@ -359,4 +359,39 @@ test('vision notices paths and lidar does not', () => {
   assert.equal(map.pathAt(129, 91)?.value, false)
   assert.equal(map.groundAt(129, 121)?.isObstacle, false)
   assert.equal(map.pathAt(129, 121), undefined)
+})
+
+test('integrity is judged as a range that holds the truth, wider from afar', () => {
+  const [vision, lidar] = [sensor('vision'), sensor('lidar')]
+  assert.deepEqual(estimateIntegrity(vision, 0.6, 10, 40), { low: 0.5, high: 0.75 })
+  assert.deepEqual(estimateIntegrity(vision, 0.6, 30, 40), { low: 0.5, high: 1 })
+  assert.deepEqual(estimateIntegrity(lidar, 0.63, 10, 40), { low: 0.6, high: 0.7 })
+  assert.deepEqual(estimateIntegrity(lidar, 1, 10, 40), { low: 0.9, high: 1 })
+  for (const one of [vision, lidar]) {
+    for (let i = 1; i <= 100; i++) {
+      for (const distance of [5, 35]) {
+        const { low, high } = estimateIntegrity(one, i / 100, distance, 40)
+        assert.ok(low <= i / 100 && i / 100 <= high)
+      }
+    }
+  }
+})
+
+test('units judge the damage of others by their best sensor, and notice more of it', () => {
+  const { maps, units, add, run } = setup()
+  const tank = add('tank', 100, 100, EAST)
+  const ahead = add('infantry', 110, 100, EAST, 'blue')
+  const behind = add('infantry', 90, 100, EAST, 'blue')
+  const far = add('infantry', 170, 102, EAST, 'blue')
+  for (const id of [ahead, behind, far]) units.set(id, 'integrity', 0.63)
+  const known = (id: number) => maps.of(tank)!.contacts.get(id)?.integrity?.value
+  run(5)
+  // Vision sees the one ahead all the time, and lidar passes it every 4 seconds.
+  assert.deepEqual(known(ahead), { low: 0.6, high: 0.7 })
+  assert.deepEqual(known(behind), { low: 0.6, high: 0.7 })
+  assert.ok(maps.of(tank)!.contacts.has(far))
+  assert.equal(known(far), undefined)
+  units.set(ahead, 'integrity', 0.2)
+  run(1)
+  assert.ok(known(ahead)!.high <= 0.25)
 })
