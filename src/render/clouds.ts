@@ -1,10 +1,15 @@
 import * as THREE from 'three'
+import { SEA_LEVEL } from '../world/heightmap.ts'
 import type { Daylight } from './daylight.ts'
 import { groundTextures } from './ground-textures.ts'
 import type { MapExtent } from './sun-shadow.ts'
 
-/** Height of the clouds above the highest ground, in meters. */
-const ALTITUDE = 120
+/** Height of the clouds above the sea, in meters. Mountains can rise through them. */
+const ALTITUDE = 180
+/** Clouds appear as the camera rises this far above them, and shadows as the ground drops this far below. */
+const CAMERA_CLEARANCE = 120
+const SHADOW_CLEARANCE = 30
+const CLOUD_HEIGHT = SEA_LEVEL + ALTITUDE
 /** How fast the two layers of noise drift to the east, in meters per second. */
 const DRIFT = 7
 const WISP_DRIFT = 10
@@ -34,7 +39,6 @@ export class Clouds {
     cloudNoise: { value: groundTextures().noise },
     /** How far each layer has drifted, as a share of its size. */
     cloudDrift: { value: new THREE.Vector2() },
-    cloudHeight: { value: 0 },
     /** Horizontal distance toward the sun for each meter up. */
     cloudSunSlope: { value: new THREE.Vector2() },
     cloudShade: { value: 0 },
@@ -59,19 +63,18 @@ export class Clouds {
     // Above everything else that is transparent, such as smoke.
     this.mesh.renderOrder = 20
     this.mesh.visible = false
+    this.mesh.position.y = CLOUD_HEIGHT
   }
 
   /** Call every frame, with the camera's distance from the ground it looks at. */
   update(dt: number, daylight: Daylight, camera: THREE.Camera, viewDistance: number, extent: MapExtent): void {
-    const { cloudDrift, cloudHeight, cloudSunSlope, cloudShade } = this.uniforms
+    const { cloudDrift, cloudSunSlope, cloudShade } = this.uniforms
     // Wrapped where the noise repeats, to stay precise.
     cloudDrift.value.x = (cloudDrift.value.x + (dt * DRIFT) / SIZE.x) % 1
     cloudDrift.value.y = (cloudDrift.value.y + (dt * WISP_DRIFT) / WISP_SIZE.x) % 1
     cloudShade.value = this.enabled ? MAX_SHADE : 0
 
-    const { width, depth, highest } = extent
-    const height = highest + ALTITUDE
-    cloudHeight.value = height
+    const { width, depth } = extent
     const { direction, direct, ambient } = daylight
     cloudSunSlope.value.set(direction.x, direction.z).divideScalar(Math.max(direction.y, LOWEST_SUN))
 
@@ -79,9 +82,8 @@ export class Clouds {
     const diagonal = Math.hypot(width, depth)
     const opacity = MAX_OPACITY
       * smoothstep(viewDistance, diagonal * FADE_START, diagonal * FADE_END)
-      * smoothstep(camera.position.y - height, 0, ALTITUDE)
+      * smoothstep(camera.position.y - CLOUD_HEIGHT, 0, CAMERA_CLEARANCE)
     this.mesh.visible = this.enabled && opacity > 0
-    this.mesh.position.y = height
     this.mesh.scale.set(width, 1, depth)
     this.look.opacity.value = opacity
     this.look.mapSize.value.set(width, depth)
@@ -116,13 +118,15 @@ const CLOUD_GLSL = /* glsl */ `
 /** Declares the uniforms, and a function for the share of sunlight that reaches a place. */
 export const CLOUD_SHADOW_GLSL = /* glsl */ `
   ${CLOUD_GLSL}
-  uniform float cloudHeight;
   uniform vec2 cloudSunSlope;
   uniform float cloudShade;
 
   float sunThroughClouds(vec3 position) {
     if (cloudShade <= 0.0) return 1.0;
-    float thickness = cloudAt(position.xz + cloudSunSlope * (cloudHeight - position.y));
+    float below = ${CLOUD_HEIGHT.toFixed(1)} - position.y;
+    float thickness = cloudAt(position.xz + cloudSunSlope * below);
+    // Ground that rises above the clouds is in the sun.
+    thickness *= smoothstep(0.0, ${SHADOW_CLEARANCE.toFixed(1)}, below);
     // Thin clouds count for more here, or their shadows would be too faint to notice.
     return 1.0 - cloudShade * smoothstep(0.0, 0.5, thickness);
   }

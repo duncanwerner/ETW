@@ -235,7 +235,7 @@ Conventions and decisions:
   over 45°.
 - Burnt ground is another such layer, that the terrain's shader reads. It is a
   record of what happened, unlike the ground grid, and isn't saved with the map.
-- `src/render/clouds.ts` draws clouds as one sheet above the highest ground, and dims the sun on the
+- `src/render/clouds.ts` draws clouds as one sheet 180m above the sea, and dims the sun on the
   ground and the sea where their shadows fall. Trees and units don't get these shadows. Clouds are
   only for show: they drift in real time, like the waves, and nothing in a game depends on them.
 - Explosions lower integrity by distance and strength, remove what has none left, and set fire to
